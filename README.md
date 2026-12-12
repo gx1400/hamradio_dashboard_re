@@ -53,6 +53,7 @@ analysis workspace and are **not** included in this repo.
 | [15 — Documentation Coverage & Gap Analysis](docs/15%20-%20Documentation%20Coverage%20%26%20Gap%20Analysis.md) | Our docs vs the embedded User Guide; feature gaps |
 | [16 — Feature Deep-Dives (from decompilation)](docs/16%20-%20Feature%20Deep-Dives%20%28from%20decompilation%29.md) | Crossings, Roll Call, Alerts, Access Control, Custom Settings, Dial Plan, Relink, Logs, Migration, Repeater, Calibration, Reset |
 | [17 — Phase 2: Open Gaps & Investigation Backlog](docs/17%20-%20Phase%202%20-%20Open%20Gaps%20%26%20Investigation%20Backlog.md) | Remaining FE/BE gaps + interface-disclosure audit |
+| [18 — Embedded Agent-Instruction & Injection Audit](docs/18%20-%20Embedded%20Agent-Instruction%20%26%20Injection%20Audit.md) | Prompt-injection / hidden-instruction sweep of the package |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but
