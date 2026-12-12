@@ -122,3 +122,23 @@ rest correction + pprof finding cross-ref'd into doc 07.
 ## Cross-references
 `06 - Licensing & Phone-Home`, `07 - Security & Auth Observations`,
 `10 - External API Calls & Data Egress`, `12 - Backend Design`, `16 §4`, `17`.
+
+
+---
+## Update — Phase 3 confirmations (pprof interface + helper boundary)
+- **pprof is LAN-reachable, not loopback.** `api.(*Server).Start` (decompiled)
+  builds its listeners with a **host-empty address** (`":"+port`, serving both
+  `http` and `https`; no `127.0.0.1`), i.e. it **binds all interfaces**. Combined
+  with doc 19 (pprof on the same mux, served when `classify()==0` = unauthenticated),
+  **`/debug/pprof/*` is reachable by any host that can reach the dashboard port on
+  the LAN.** *(observed, high)*
+- **`wpsd-helper` trust boundary confirmed from the shipped systemd unit**
+  (`wpsd-helper.socket`): `SocketUser=root`, `SocketGroup=wpsd`, `SocketMode=0660`
+  — the socket is openable by **root and the `wpsd` group only**. The dashboard
+  runs as `User=wpsd Group=wpsd` (uid 1000), so it legitimately passes both the
+  socket ACL **and** the helper's `GroupAuthorizer` gate (group literal **confirmed
+  `wpsd`**, upgrading the earlier inference). Helper hardening observed:
+  `NoNewPrivileges=yes`, `ProtectHome=read-only` (rw only `/home/wpsd` for SSH
+  keys), `PrivateTmp=yes`, own mount namespace, socket-activated. Net: a compromise
+  of the `wpsd` dashboard process = full root via the helper — confused-deputy,
+  now fully confirmed. *(observed)*

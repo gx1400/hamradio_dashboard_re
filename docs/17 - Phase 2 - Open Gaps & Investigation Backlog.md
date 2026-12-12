@@ -79,3 +79,32 @@ group gate with **no per-Op authz** (confused-deputy to root).
 **ALL BACKLOG ITEMS (BE-1…BE-10, FE-1) COMPLETE.** Remaining work is only the small
 per-item "open" points noted inline in docs 19/21/22/23, each needing a targeted
 central decompile.
+
+
+---
+## Phase 3 residuals (post-backlog targeted opens)
+After BE-1..BE-10 + FE-1, these per-item opens remain. Status: ☑ closed · ◐ advanced · ☐ open.
+
+**Security-relevant**
+- ☑ **pprof exposure scope** — `Start` binds all interfaces (`":"+port`); unauth pprof is LAN-reachable (docs 07/19).
+- ☑ **helper trust boundary** — socket `root:wpsd 0660`, group literal `wpsd`, dashboard = `wpsd:wpsd`; confused-deputy to root confirmed; hardening noted (doc 23/19).
+- ◐ **backup → device_state?** `backup.Write`/`zipFiles` not yet decompiled (decompile run blocked). Backup is a passphrase-encrypted zip (`backup.KDF`, `.enc`) built for full restore; `device_state` (peoplelog audit) lives in `wpsd-data.db`, so it is **likely carried** — confirm by decompiling `backup.zipFiles` (exact file-set).
+- ◐ **peoplelog read gate** — `List` reader decompiled; the route gate `handleLog`/`registerPeopleRoutes` not yet (blocked). Still: authenticated people routes, owner/full-operator, exact tier open.
+- ☐ **license/entitlement token byte format** (`release.RootKey` + entitlement struct; format only).
+
+**Feature/behaviour**
+- ☐ `natcheck` default-on vs gated by D-Star; TLS `certDue` renewal window + self-signed fallback path; MQTT HA topic/payload map; `broker.New` bind arg (loopback inferred).
+- ☐ Screens: OLED chip family (SSD1306/SH1106), CAST UDP bind/port, Go vs legacy C MMDVM-Display render path.
+- ☐ Weak-password list exact entry count + variant rules (`handlePasswordCheck`).
+- ☐ Recovery passphrase / Wi-Fi PSK storage; `netsetup` phase guards.
+
+**Frontend (FE-1 residuals)**
+- ☐ Exact SSE payload field schemas; `manifest.webmanifest` runtime values.
+
+**Not yet analysed**
+- ☐ `wpsd-vocoder` native binary (UDP 3334 wire format); A/B update + overlay-layer internals; the 2nd apidoc JSON schema.
+
+**Housekeeping**
+- ☐ Expand rootfs `/opt/wpsd/share/licenses/WPSD-Palisade/` (third-party licence audit + doc-20 attribution scope-note).
+
+_Note: the Phase-3 decompile pass for `handleLog`/`registerPeopleRoutes`/`backup.*` was blocked mid-run; re-run `run_decomp.sh` with a focused `targets.txt` to close the ◐ items._
