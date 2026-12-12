@@ -61,3 +61,20 @@ with revocation. This is above the bar for typical hobbyist hotspot firmware.
 - Are `secrets.data` values encrypted at rest, and are they included in backups?
 - The RF-remote command set and its authorization.
 - Reset-code/adoption exact protocol with the WPSD servers.
+
+
+---
+## Update — Phase 2 deep-dives (see doc 19)
+- **`/debug/pprof` is served UNAUTHENTICATED.** The auth gate (`auth.Gate` →
+  `classify`) only gates `/api/` paths; non-`/api/` paths (incl. `/debug/pprof/*`)
+  are class 0 = served without auth. Any client reaching the dashboard port can
+  pull heap/goroutine/profile/trace. Undocumented (doc 17). *Resolves the prior
+  open pprof question — verdict: exposed.* Fix: gate `/debug/` or bind to loopback.
+- **Secrets at rest = segregation, not encryption.** The `secrets` SQLite table
+  holds outside-network creds as **cleartext**; the device **Ed25519 key** is an
+  **unencrypted OpenSSH-PEM file** under `/system/keys`; **API tokens** are stored
+  **hashed** (`auth.tokenKey`+sha256). (Corrects the earlier assumption that the
+  key/tokens live in the `secrets` table.)
+- **`wpsd-helper` = confused-deputy root surface.** Unix socket
+  `/run/wpsd/helper.sock`, no app-layer auth, root server gated only by
+  `SO_PEERCRED` uid — a `wpsd` compromise ⇒ root. Full detail: doc 19 §3.

@@ -54,6 +54,7 @@ analysis workspace and are **not** included in this repo.
 | [16 — Feature Deep-Dives (from decompilation)](docs/16%20-%20Feature%20Deep-Dives%20%28from%20decompilation%29.md) | Crossings, Roll Call, Alerts, Access Control, Custom Settings, Dial Plan, Relink, Logs, Migration, Repeater, Calibration, Reset |
 | [17 — Phase 2: Open Gaps & Investigation Backlog](docs/17%20-%20Phase%202%20-%20Open%20Gaps%20%26%20Investigation%20Backlog.md) | Remaining FE/BE gaps + interface-disclosure audit |
 | [18 — Embedded Agent-Instruction & Injection Audit](docs/18%20-%20Embedded%20Agent-Instruction%20%26%20Injection%20Audit.md) | Prompt-injection / hidden-instruction sweep of the package |
+| [19 — Security Deep-Dives](docs/19%20-%20Security%20Deep-Dives%20%28pprof%2C%20Secrets%2C%20Helper%20IPC%2C%20Trust%20Root%2C%20Integrity%29.md) | pprof unauth, secrets-at-rest, helper IPC, trust root, integrity |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but

@@ -43,4 +43,15 @@ Non-API interfaces not user-disclosed: the `wpsd-helper` privileged IPC and dbus
   decompiled centrally (serialized).
 
 ## Findings (filled in as items complete)
-_(BE-1…FE-1 results appended here / folded into the sibling docs.)_
+**Wave 1 complete (BE-1, BE-2, BE-3) → doc 19.** Headlines: `/debug/pprof`
+served **unauthenticated**; secrets/key/tokens at rest = segregation + fs-perms
+(key unencrypted OpenSSH PEM, tokens hashed), not table encryption; `wpsd-helper`
+is a confused-deputy root surface (unix socket, peer-cred uid gate only); trust
+root = embedded Ed25519 (signify/minisign, rotatable KeyNum); `integrity` monitor
+hashes shipped files and **reports to `api.wpsd.direct/v1/integrity`**.
+
+**New follow-up — BE-2b:** decompile the separate `/opt/wpsd/bin/wpsd-helper`
+**server** binary to confirm its peer-cred check + per-op arg validation (the one
+inferred piece of BE-2).
+
+_(BE-4…FE-1 pending.)_

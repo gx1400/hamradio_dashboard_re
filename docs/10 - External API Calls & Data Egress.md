@@ -147,3 +147,12 @@ Two WPSD-server channels confirmed by decompilation of `alerts`/`rollcall`:
   WPSD (`/api/v1/rollcall*` locally; the directory is WPSD-hosted and shared among
   licensees). `rollcall.CheckIn`/`checkinBody`. **Observed.**
 Both are opt-in/user-initiated. Neither carries home-network device inventory.
+
+
+## Integrity report egress (added — see doc 19 §5)
+`integrity.(*Monitor).SendReport` POSTs an `integrity.Report` (a canonical-JSON +
+**SHA-256** digest of any files that differ from what WPSD shipped) to the **WPSD
+license server** `api.wpsd.direct` at **`/v1/integrity`**, via the signed `direct`
+client (`X-WPSD-*` headers). Sent only when the finding digest changes or is >24 h
+stale; opt-out not evident (runs on installed devices). **Observed** endpoint/flow;
+transport inferred (signed `direct` channel).
