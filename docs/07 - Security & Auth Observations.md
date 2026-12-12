@@ -78,3 +78,12 @@ with revocation. This is above the bar for typical hobbyist hotspot firmware.
 - **`wpsd-helper` = confused-deputy root surface.** Unix socket
   `/run/wpsd/helper.sock`, no app-layer auth, root server gated only by
   `SO_PEERCRED` uid — a `wpsd` compromise ⇒ root. Full detail: doc 19 §3.
+
+
+### Audit trail — `peoplelog` (see doc 22 §3)
+WPSD keeps a who-did-what log of account/device-admin actions
+(`Entry{at,who,token,kind,target,prev,role,detail,ok,from}`), stored as per-day
+JSON blobs in the `device_state` SQLite table and read via `handleLog` under the
+authenticated people routes (owner / full-operator). **Not tamper-evident** — no
+hash/chain/signature; plain mutable rows, wiped by `Clear` on reset. Useful for
+owner visibility, not forensic proof against a local privileged actor.

@@ -57,6 +57,7 @@ analysis workspace and are **not** included in this repo.
 | [19 — Security Deep-Dives](docs/19%20-%20Security%20Deep-Dives%20%28pprof%2C%20Secrets%2C%20Helper%20IPC%2C%20Trust%20Root%2C%20Integrity%29.md) | pprof unauth, secrets-at-rest, helper IPC, trust root, integrity |
 | [20 — Embedded Weak-Password List](docs/20%20-%20Embedded%20Weak-Password%20List.md) | Storage, use, and public-corpus provenance of the password blocklist |
 | [21 — Security Deep-Dives II](docs/21%20-%20Security%20Deep-Dives%20%28TLS%20Issuance%2C%20MQTT%2C%20Network%20%26%20NAT%29.md) | TLS CSR-broker, MQTT roles, netsetup + NAT port-mapping |
+| [22 — Security Deep-Dives III](docs/22%20-%20Security%20Deep-Dives%20%28Discovery-GeoIP%2C%20Audio%2C%20Supervision-Audit%29.md) | Discovery/GeoIP egress, audio/vocoder, watchdog + peoplelog audit |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but

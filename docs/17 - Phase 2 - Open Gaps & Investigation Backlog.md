@@ -62,5 +62,13 @@ recovery-AP/portal state machine and **`natcheck` actively opens inbound router
 port-forwards** (UPnP IGD + NAT-PMP) for D-Star — LAN-only traffic, but it creates
 inbound exposure.
 
-_(Remaining: BE-7…BE-10, FE-1, plus follow-ups BE-2b (wpsd-helper server binary)
-and the smaller opens noted in docs 19/21.)_
+**Wave 3 complete (BE-7, BE-8, BE-10) → doc 22.** Headlines: no mDNS/neighbor
+data egresses (report/register carry only the device's own addresses); GeoIP is
+first-party (`/v1/lookup/geoip`, nil body); AMBE voice needs the hardware stick
+while M17/P25 vocode in software; voice announcements use binary-embedded clips;
+WPSD-Live audio is the one opt-in audio egress; `watchdog` is a circuit-breaker
+supervisor acting through `wpsd-helper`; `peoplelog` is a **non-tamper-evident**
+JSON audit trail in the `device_state` table.
+
+_(Remaining: BE-9 (screens), FE-1 (SPA bundle), plus follow-up BE-2b (wpsd-helper
+server binary) and the smaller opens noted in docs 19/21/22.)_

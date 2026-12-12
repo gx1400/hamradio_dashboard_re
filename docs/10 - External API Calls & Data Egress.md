@@ -167,3 +167,14 @@ transport inferred (signed `direct` channel).
 - **`natcheck`:** **LAN-only** (SSDP multicast + unicast to the gateway; external
   IP from the router). No STUN / no external calls — but it *creates* exposure by
   asking the router (UPnP/NAT-PMP) to open inbound D-Star UDP port-forwards.
+
+
+## Wave-3 egress additions (see doc 22)
+- **GeoIP** `GET api.wpsd.direct/v1/lookup/geoip` — **nil body**; backend infers
+  from source IP. Response lat/lon/city/country to the local dashboard only.
+- **ID lookup** `GET api.wpsd.direct/v1/lookup/ids/…` — **does** send the
+  callsign / DMR ID being looked up (first-party WPSD backend; no 3rd party).
+- **WPSD Live audio** (`live.(*voiceSender)`) — **opt-in** (Guided Setup step 5):
+  forwards decoded call audio off-device to WPSD Live. The only audio egress.
+- **Confirmed NOT egressed:** mDNS/discovery neighbor data (stays LAN-local); the
+  `peoplelog` audit trail (local SQLite; backup-sweep of `device_state` = open).
