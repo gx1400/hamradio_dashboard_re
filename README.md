@@ -60,6 +60,7 @@ analysis workspace and are **not** included in this repo.
 | [22 — Security Deep-Dives III](docs/22%20-%20Security%20Deep-Dives%20%28Discovery-GeoIP%2C%20Audio%2C%20Supervision-Audit%29.md) | Discovery/GeoIP egress, audio/vocoder, watchdog + peoplelog audit |
 | [23 — Security Deep-Dives IV](docs/23%20-%20Security%20Deep-Dives%20%28Screens%2C%20SPA%20Frontend%2C%20Helper%20Server%29.md) | Screens, Svelte SPA + live protocol, wpsd-helper trust boundary |
 | [24 — Release Baseline & Changelog Procedure](docs/24%20-%20Release%20Baseline%20%26%20Decompile-Based%20Changelog%20Procedure.md) | Version fingerprint + repeatable cross-release diff tooling |
+| [25 — Technology Stack & Frameworks](docs/25%20-%20Technology%20Stack%20%26%20Frameworks.md) | Consolidated, version-pinned frontend/backend frameworks + dependency stack |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but

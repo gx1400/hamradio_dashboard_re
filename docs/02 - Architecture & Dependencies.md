@@ -1,5 +1,7 @@
 # 02 — Architecture & Dependencies
 
+> **See also doc 25 — Technology Stack & Frameworks** for the single consolidated, version-pinned framework/dependency view (frontend Svelte 5 + Vite; backend Go stdlib net/http; pure-Go SQLite).
+
 ## The three binaries (all `/opt/wpsd/bin/`, arm64)
 
 | Binary | Size | Language | Build | Runs as |
