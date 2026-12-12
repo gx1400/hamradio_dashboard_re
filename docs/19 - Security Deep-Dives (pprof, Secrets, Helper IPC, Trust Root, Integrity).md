@@ -76,7 +76,8 @@ binary `/opt/wpsd/bin/wpsd-helper` is the server.
   only by the socket's uid/permissions (no per-op authorization; args validated
   only on the client side). Reasonable split-privilege design for an appliance,
   but the web server's attack surface effectively *is* root.
-- **Open:** the `wpsd-helper` **server binary was not decompiled** (separate
+- **Update (BE-2b, doc 23 §3):** server binary analysed — peer auth = `SO_PEERCRED` (confirmed); authz = `GroupAuthorizer` (uid==0 **or** one Unix group; `uid %d is not root and not in group %q`); **no per-Op authz**; only OS/layer installs have a signature second-gate.
+- **Open:** the `wpsd-helper` **server binary full decompile** (separate
   binary). Server-side peer-cred check + arg validation should be confirmed by
   decompiling it → follow-up item **BE-2b**.
 

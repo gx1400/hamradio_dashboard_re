@@ -123,3 +123,13 @@ indicate a **multi-language** UI/help system.
 ## Cross-references
 `04 - API Surface`/`endpoints.md`, `12 - Backend Design & Architecture`,
 `10 - External API Calls & Data Egress`, `07 - Security & Auth Observations`.
+
+
+---
+> **Correction (doc 23 / FE-1):** The dashboard SPA is **Svelte 5 + Vite**, *not*
+> React/Redux. (Verified: 4,953 `svelte-*` scoped classes + Vite markers, 0 Redux
+> in the inflated bundle. The React/Redux in the image is only the bundled
+> **Swagger-UI** API-doc viewer.) State = Svelte signals + singleton stores; live
+> data = SSE `GET /api/v1/mqtt/stream` (16 named events) + owner-only WebSockets
+> `/api/v1/console` and `/api/v1/talk/call`; PWA manifest but **no service worker**.
+> Treat any "React/Redux" statements below as superseded.

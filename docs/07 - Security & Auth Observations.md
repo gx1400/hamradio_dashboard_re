@@ -87,3 +87,12 @@ JSON blobs in the `device_state` SQLite table and read via `handleLog` under the
 authenticated people routes (owner / full-operator). **Not tamper-evident** — no
 hash/chain/signature; plain mutable rows, wiped by `Clear` on reset. Useful for
 owner visibility, not forensic proof against a local privileged actor.
+
+
+### wpsd-helper authorization — confirmed (see doc 23 §3)
+Peer auth is **`SO_PEERCRED`** (`helper.peerCreds`→`GetsockoptUcred`, unspoofable).
+Authz is a single gate (`GroupAuthorizer`): allow iff **uid==0 OR member of one
+Unix group** (string `uid %d is not root and not in group %q`; group inferred
+`wpsd`). **No per-Op authorization** — passing the gate grants all ~60 root ops;
+only OS/layer installs have a second (signature) check. Net: a compromise of the
+dashboard process (in that group) ⇒ full root. Confused-deputy, confirmed.

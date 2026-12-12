@@ -70,5 +70,12 @@ WPSD-Live audio is the one opt-in audio egress; `watchdog` is a circuit-breaker
 supervisor acting through `wpsd-helper`; `peoplelog` is a **non-tamper-evident**
 JSON audit trail in the `device_state` table.
 
-_(Remaining: BE-9 (screens), FE-1 (SPA bundle), plus follow-up BE-2b (wpsd-helper
-server binary) and the smaller opens noted in docs 19/21/22.)_
+**Wave 4 complete (BE-9, FE-1, BE-2b) → doc 23.** Headlines: screens render
+locally only (no egress); the dashboard SPA is **Svelte 5 + Vite, not React/Redux**
+(corrects docs 13/14); live data = SSE `/api/v1/mqtt/stream` + owner WebSockets;
+and the `wpsd-helper` trust boundary is confirmed as `SO_PEERCRED` + a uid==root-or-
+group gate with **no per-Op authz** (confused-deputy to root).
+
+**ALL BACKLOG ITEMS (BE-1…BE-10, FE-1) COMPLETE.** Remaining work is only the small
+per-item "open" points noted inline in docs 19/21/22/23, each needing a targeted
+central decompile.
