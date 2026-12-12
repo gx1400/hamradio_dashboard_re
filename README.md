@@ -50,6 +50,7 @@ analysis workspace and are **not** included in this repo.
 | [12 — Backend Design & Architecture](docs/12%20-%20Backend%20Design%20%26%20Architecture.md) | Go monolith, data model, supervision |
 | [13 — Frontend Features & Design](docs/13%20-%20Frontend%20Features%20%26%20Design.md) | Dashboard stack, design, feature map |
 | [14 — Frontend Workflows & User Interactions](docs/14%20-%20Frontend%20Workflows%20%26%20User%20Interactions.md) | Task flows: setup, updates, backup, users, RF remote |
+| [15 — Documentation Coverage & Gap Analysis](docs/15%20-%20Documentation%20Coverage%20%26%20Gap%20Analysis.md) | Our docs vs the embedded User Guide; feature gaps |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but
