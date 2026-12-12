@@ -1,0 +1,46 @@
+# 17 — Phase 2: Open Gaps & Investigation Backlog
+
+Work items for the remaining frontend/backend gaps (from the review in doc 15/16
++ the route/interface audit). Each is sized for one investigator and must land as
+documentation **in the house format** (observed / inferred / open, confidence
+noted, no decompiled-code dumps — names/addresses/types/strings/short snippets
+only; cross-ref sibling docs). Status: ☐ open · ◐ in progress · ☑ done.
+
+## Interface-disclosure audit (completed — see "Findings" below)
+Device routes vs the carved Swagger (334 paths): the spec is comprehensive
+(admin/power, admin/reset, secrets, direct/cert, watchdog, voice, mqtt all
+documented). **Not in Swagger:** `/debug/pprof/*` (Go profiling; dedicated
+`registerPprof`), and minor helpers `/mqtt/weak`, `/rollcall/overlaps`.
+Non-API interfaces not user-disclosed: the `wpsd-helper` privileged IPC and dbus
+(internal). CLI/SSH/RF-remote are disclosed in the guide (CLI has `73`/`qrm`).
+
+## Backend work items
+| ID | Gap | Scope / key targets (already decompiled) | Lands in |
+|----|-----|------------------------------------------|----------|
+| **BE-1** | **pprof + secrets-at-rest** | Is `/debug/pprof` behind `auth.Gate`? (`api.registerRoutes`, `registerPprof`, `auth.Gate`). How are the device Ed25519 key + API tokens stored (AEAD/KDF — what key unlocks them)? (`configstore.Open`, `devstate`, `secrets` table) | doc 07 + new §|
+| **BE-2** | **Privileged `wpsd-helper` IPC** | Root-helper interface + authz boundary: what ops it exposes, how the web server calls it, trust model (`helper.NewClient`/`call`/`OSInstall`/`LayerInstall`/`InstallUpdates`/`ResetRequest`; `/var/lib/wpsd-helper/`) | doc 12 + 07 |
+| **BE-3** | **Signed supply chain** | `integrity.Monitor` (`Run`/`CheckNow`/`SendReport`/`HashFindings` — what it hashes, when, and that it **reports findings to WPSD**); license trust root (`release.RootKey`/`ParsePublicKey`/`ParseSignature`/`EntitlementGen`); `channelAllowed` logic | doc 06 + 16 |
+| **BE-4** | **TLS cert / ACME** | `direct` cert flow (`loadCert`/`installCert`/`handleCert`/`orderCert`/`pollCert`, `tlscert`): real ACME vs WPSD-internal CA, which host, challenge type | doc 10 |
+| **BE-5** | **MQTT** | Embedded `broker` (mochi hooks: OnConnect/OnPublish/ACL) + `mqtt` client + Home Assistant discovery/entities | doc 16 + 10 |
+| **BE-6** | **Network / NAT** | `netsetup` Wi-Fi/recovery state machine; `natcheck` (`Run`/`add`/`save` — does it UPnP-map ports? any egress?) | doc 12/16 |
+| **BE-7** | **Discovery egress + GeoIP** | Definitive pass: does any mDNS neighbor data leave? (`discovery.Publish`/`avahiBrowser`, `direct.report`). GeoIP provider for `/v1/lookup/geoip` (WPSD vs 3rd-party) | doc 10 |
+| **BE-8** | **Audio / announcements** | `vocoder` codec (software AMBE? which), `voicetap`/`voiceclips`/`voicebars`/`answer` | doc 03 + 16 |
+| **BE-9** | **Screens** | `wpsdscreen`/`nextion`/`fbscreen`/`display` rendering + i2c/uart transport | doc 16 |
+| **BE-10** | **Supervision + audit** | `watchdog`/`procmon`/`pull` service supervision; `peoplelog` "who did what" audit trail | doc 12/16 |
+
+## Frontend work items
+| ID | Gap | Scope | Lands in |
+|----|-----|-------|----------|
+| **FE-1** | **SPA bundle** | Beautify the embedded React/Redux JS (`embedded/dist/assets/*.js`); recover the client **route table**, Redux **store shape**, client-side **validation**, the **WebSocket live-data protocol**, and the **PWA/service worker** | doc 13/14 + new |
+
+## Method notes for investigators
+- Work from the static artifacts (no Ghidra container — host RAM can't run it in
+  parallel): `re-out/wpsd.functions.json` (names→addr), `re-out/wpsd.goresym.json`
+  (types), `re-out/decomp/*.c` + `_index.tsv` (196 functions already decompiled),
+  `strings` on `extracted/wpsd`, the guide (`guide_out/…`), and the config INIs
+  (`cfg_out/wpsd/etc/config`). Full brief: `wpsd_agents/BRIEF.md`.
+- If a needed function isn't in `decomp/`, **list it** in the result; it will be
+  decompiled centrally (serialized).
+
+## Findings (filled in as items complete)
+_(BE-1…FE-1 results appended here / folded into the sibling docs.)_
