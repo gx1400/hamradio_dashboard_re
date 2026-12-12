@@ -48,3 +48,5 @@ non-HTML i18n assets and the minified SPA JS bundle were not exhaustively
 decompressed — but an English- or AI-token injection in them would still have
 surfaced in the binary and English scans. A static scan shows the presence or
 absence of such text; it cannot speak to intent.
+
+> **Follow-up (doc 20):** the `claude`/`gemini` strings are entries in a **public** weak-password corpus (Mark Burnett "500 worst passwords", as in SecLists), compiled into `auth/weak.go`; see doc 20 for storage/use/provenance.
