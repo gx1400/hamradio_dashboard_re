@@ -1,0 +1,55 @@
+# Ham Radio Dashboard — Reverse-Engineering Study
+
+Documentation from a **static reverse-engineering study** of the firmware image
+for a commercial amateur-radio digital-voice **hotspot/repeater dashboard**
+(WPSD Palisade). The goal is to understand **how the system is architected and
+what trade-offs it makes** — its backend design, web dashboard, licensing /
+"phone-home" mechanism, external network calls, and data-collection/privacy
+behavior — as a learning exercise in security research and Ghidra workflow.
+
+## Scope & ethics
+- **Static analysis only** of a **legally obtained** firmware image. Nothing was
+  executed; binaries were read, never run.
+- **Understanding, not circumvention.** This project documents *how* protections
+  (license signing, update integrity) work and the design trade-offs behind them.
+  It does **not** provide, and will not accept, a crack, bypass, or patch recipe.
+- **No vendor code is published here.** This repository contains **only original
+  analysis writing**. It intentionally excludes:
+  - the vendor firmware image and the extracted `wpsd` binary,
+  - full decompiler (Ghidra) output / decompiled source,
+  - the carved vendor API specification and embedded assets.
+  Short illustrative snippets (a few lines of pseudocode, a struct shape, a
+  config line, observed strings) appear where they aid understanding. Function
+  **names and addresses** are listed so other researchers can reproduce the
+  findings in their **own** Ghidra against their **own** copy of the image.
+- **Not affiliated** with the vendor. All trademarks belong to their owners. The
+  underlying MMDVM radio stack is largely open source (GPL); this study concerns
+  the proprietary control-plane layered on top.
+
+## How findings are labeled
+Claims are tagged **observed** (seen directly in strings/types/decompilation),
+**inferred** (reasoned from evidence, confidence noted), or **open** (not yet
+confirmed). References like `re-out/decomp/…` point to the author's local
+analysis workspace and are **not** included in this repo.
+
+## Contents
+| Doc | Topic |
+|---|---|
+| [00 — Overview & Index](docs/00%20-%20Overview%20%26%20Index.md) | Orientation |
+| [01 — Methodology](docs/01%20-%20Methodology.md) | Tools & approach (GoReSym, Ghidra headless, carving) |
+| [02 — Architecture & Dependencies](docs/02%20-%20Architecture%20%26%20Dependencies.md) | Image layout, partitions, A/B updates |
+| [03 — Vocoder](docs/03%20-%20Vocoder.md) | AMBE/vocoder notes |
+| [04 — API Surface](docs/04%20-%20API%20Surface.md) | REST API shape (see also `endpoints.md`) |
+| [05 — Open Questions & Phase 1 Plan](docs/05%20-%20Open%20Questions%20%26%20Phase%201%20Plan.md) | Research plan |
+| [06 — Licensing & Phone-Home](docs/06%20-%20Licensing%20%26%20Phone-Home.md) | License storage, verification, tamper-resistance |
+| [07 — Security & Auth Observations](docs/07%20-%20Security%20%26%20Auth%20Observations.md) | Auth model, posture |
+| [08 — Case Study: Protection Architecture & RE Trade-offs](docs/08%20-%20Case%20Study%20-%20Protection%20Architecture%20%26%20RE%20Tradeoffs.md) | Design patterns & trade-offs |
+| [09 — License & Auth Function Index](docs/09%20-%20License%20%26%20Auth%20Function%20Index%20%28GoReSym%29.md) | Name→address map (symbols, no code) |
+| [10 — External API Calls & Data Egress](docs/10%20-%20External%20API%20Calls%20%26%20Data%20Egress.md) | Every external call, payloads, auth, privacy |
+| [11 — License & Auth Walkthrough (Ghidra)](docs/11%20-%20License%20%26%20Auth%20Walkthrough%20%28Ghidra%29.md) | Guided Ghidra tour (addresses + steps) |
+| [12 — Backend Design & Architecture](docs/12%20-%20Backend%20Design%20%26%20Architecture.md) | Go monolith, data model, supervision |
+| [13 — Frontend Features & Design](docs/13%20-%20Frontend%20Features%20%26%20Design.md) | Dashboard stack, design, feature map |
+
+## License
+Documentation is licensed **CC BY 4.0**. It describes third-party software but
+contains no third-party source or binaries.

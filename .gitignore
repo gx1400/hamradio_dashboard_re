@@ -1,0 +1,18 @@
+# Never commit vendor code, binaries, or decompiler output to this repo.
+# This repo is analysis writing only (see README "Scope & ethics").
+*.img
+*.img.xz
+wpsd
+wpsd.bin
+*.goresym.json
+*.functions.json
+decomp/
+re-out/
+parts/
+extracted/
+*.tar.gz
+*.tar.bz2
+# decompiled C / disassembly dumps
+*.c
+*.asm
+*.lst
