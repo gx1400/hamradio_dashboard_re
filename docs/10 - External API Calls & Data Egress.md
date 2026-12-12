@@ -130,3 +130,18 @@ From a full URL/host extraction of `wpsd`, filtering embedded-JS/doc/CA-cert noi
   `APRSGateway`, `MMDVM-Host`, …) open their own connections to ham-radio network masters/reflectors and
   APRS-IS — core radio routing, destinations from the configured host files, not `wpsd` API calls.
 **Observed** (URL/host extraction + `integrations` senders).
+
+
+## Owner Alerts & Roll Call egress (added — see doc 16)
+Two WPSD-server channels confirmed by decompilation of `alerts`/`rollcall`:
+- **Owner Alerts** — the device POSTs health events to **WPSD server** paths
+  `/v1/alerts/alive` (heartbeat), `/v1/alerts/events`, `/v1/alerts/inventory`,
+  `/v1/alerts/stopping`, `/v1/alerts/bad` (`alerts.Event{id,kind,key,state,at,detail}`,
+  `alerts.Config`). **WPSD servers** then fan out to the owner's email / phone-web
+  push / Discord / Slack and apply quiet hours; configured at `account.wpsd.radio`.
+  So alert delivery is server-side (works even when the device is down). **Observed**
+  endpoints; transport = signed WPSD client (**inferred**).
+- **Roll Call** — net **check-ins / net-first / favorites / reminders** are sent to
+  WPSD (`/api/v1/rollcall*` locally; the directory is WPSD-hosted and shared among
+  licensees). `rollcall.CheckIn`/`checkinBody`. **Observed.**
+Both are opt-in/user-initiated. Neither carries home-network device inventory.

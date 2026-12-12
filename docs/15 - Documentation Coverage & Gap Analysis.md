@@ -123,3 +123,11 @@ additions. All are documentable from the guide pages already extracted locally.
 ## Cross-references
 `13 - Frontend Features & Design`, `14 - Frontend Workflows & User Interactions`,
 `10 - External API Calls & Data Egress`, `12 - Backend Design & Architecture`.
+
+
+---
+## Update — gaps resolved
+Gaps 1–15 were turned into decompile targets and confirmed in the binary; see
+**`16 - Feature Deep-Dives (from decompilation)`**. Corrections applied:
+Device Reset = three levels; Guided Setup = seven steps. New egress channels
+(Owner Alerts, Roll Call) added to doc 10.
