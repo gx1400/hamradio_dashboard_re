@@ -58,6 +58,32 @@ words). The corpus is on the order of ~500 entries, consistent with the
   |auth)$` used to scrub values from exports — do not confuse the latter with the
   weak-password check.
 
+## Licensing & attribution *(observed)*
+- **No credit to the original source anywhere in the package.** The list is
+  referenced only by the Go source path `wpsd/internal/auth/weak.go` and its one
+  comment (`# matched with variants ... Never named to the owner.`). A targeted
+  scan of the binary's compiled-in strings found **no author, no URL, and no
+  license text** near it — no `Burnett`, `SecLists`, `skullsecurity`, `worst
+  passwords`, `derived from`, `source:`, `public domain`, or `Creative Commons`
+  (the `Cc0`/`credit` hits are Go-runtime symbols / base64 noise, not a CC0
+  licence). The embedded User Guide and the extracted `LICENSE*/COPYRIGHT*/NOTICE*`
+  files likewise do not mention it.
+- **It is neither licensed-in nor marked proprietary.** The list is embedded as
+  first-party data inside WPSD's own `auth/weak.go`, not as a vendored third-party
+  asset with its own licence file — so it carries no WPSD copyright notice *and*
+  no upstream attribution.
+- **Underlying corpus status:** the "500 worst passwords" compilation was
+  published openly by Mark Burnett (~2008, *Perfect Passwords*) and is treated as
+  public / freely redistributable; such frequency lists are factual compilations
+  with little-to-no copyright protection, and redistributions (e.g. SecLists, MIT)
+  impose only light notice terms. So the *absence* of a credit is not a clear
+  legal violation — but there is, factually, **no attribution present**.
+- **Scope note:** confirmed within the extracted artifacts (binary strings, guide,
+  configs, and the `LICENSE*`/`COPYRIGHT*` files present here). The full rootfs
+  aggregated-licences tree (`/opt/wpsd/share/licenses/WPSD-Palisade/`) was not
+  expanded to browse; because the list is first-party code it would not normally
+  be listed there, but a credit line there cannot be fully ruled out — **open**.
+
 ## Assessment
 A static ~2008 "worst 500" list is a **modest** control on its own (it misses most
 modern/rockyou-scale common passwords), but as a fast first-pass deterrent layered
