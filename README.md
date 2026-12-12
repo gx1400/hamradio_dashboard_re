@@ -59,6 +59,7 @@ analysis workspace and are **not** included in this repo.
 | [21 — Security Deep-Dives II](docs/21%20-%20Security%20Deep-Dives%20%28TLS%20Issuance%2C%20MQTT%2C%20Network%20%26%20NAT%29.md) | TLS CSR-broker, MQTT roles, netsetup + NAT port-mapping |
 | [22 — Security Deep-Dives III](docs/22%20-%20Security%20Deep-Dives%20%28Discovery-GeoIP%2C%20Audio%2C%20Supervision-Audit%29.md) | Discovery/GeoIP egress, audio/vocoder, watchdog + peoplelog audit |
 | [23 — Security Deep-Dives IV](docs/23%20-%20Security%20Deep-Dives%20%28Screens%2C%20SPA%20Frontend%2C%20Helper%20Server%29.md) | Screens, Svelte SPA + live protocol, wpsd-helper trust boundary |
+| [24 — Release Baseline & Changelog Procedure](docs/24%20-%20Release%20Baseline%20%26%20Decompile-Based%20Changelog%20Procedure.md) | Version fingerprint + repeatable cross-release diff tooling |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but

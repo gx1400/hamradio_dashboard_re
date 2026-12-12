@@ -1,0 +1,22 @@
+{
+  "label": "2026.12.27",
+  "wpsd_version": "2026.12.27",
+  "go_toolchain": "go1.26.1",
+  "go_build_id": "Build ID: ca4767613963c003cb47dcdf1b36ffc99c6e2ed9",
+  "arch": "arm64",
+  "os": "linux",
+  "image_xz": "WPSD-Palisade-2026.12.27-arm64.img.xz",
+  "image_xz_sha256": "f81d3c69df53abcd4adf37e859d4495150b3de8cfa4bfd1b06827139cd0a93b0",
+  "binary": "wpsd",
+  "binary_sha256": "c08beb95f49b75302a4911dc0d386fc8611f31207976fba5fe47091271e0e5db",
+  "counts": {
+    "functions": 16299,
+    "function_names": 16299,
+    "packages": 403,
+    "wpsd_packages": 95,
+    "thirdparty_packages": 216,
+    "endpoints": 399,
+    "assets": 474,
+    "egress_hosts": 22
+  }
+}

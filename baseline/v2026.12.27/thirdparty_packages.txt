@@ -1,0 +1,216 @@
+github.com/BurntSushi/toml
+github.com/BurntSushi/toml/internal
+github.com/dustin/go-humanize
+github.com/eclipse/paho%2emqtt%2egolang
+github.com/eclipse/paho.mqtt.golang/packets
+github.com/go-openapi/jsonpointer
+github.com/go-openapi/jsonreference/internal
+github.com/go-openapi/spec
+github.com/go-openapi/swag
+github.com/godbus/dbus/v5
+github.com/google/uuid
+github.com/gorilla/websocket
+github.com/mailru/easyjson/buffer
+github.com/mailru/easyjson/jwriter
+github.com/mochi-mqtt/server/v2
+github.com/mochi-mqtt/server/v2/hooks/auth
+github.com/mochi-mqtt/server/v2/hooks/storage
+github.com/mochi-mqtt/server/v2/listeners
+github.com/mochi-mqtt/server/v2/mempool
+github.com/mochi-mqtt/server/v2/packets
+github.com/mochi-mqtt/server/v2/system
+github.com/pkg/sftp
+github.com/pkg/sftp/internal/encoding/ssh/filexfer
+github.com/rs/xid
+github.com/shirou/gopsutil/v3/cpu
+github.com/shirou/gopsutil/v3/disk
+github.com/shirou/gopsutil/v3/host
+github.com/shirou/gopsutil/v3/internal/common
+github.com/shirou/gopsutil/v3/mem
+github.com/shirou/gopsutil/v3/net
+github.com/swaggo/files/v2
+github.com/swaggo/http-swagger/v2
+github.com/swaggo/swag
+github.com/tklauser/go-sysconf
+github.com/tklauser/numcpus
+go.bug.st/serial
+go.bug.st/serial/enumerator
+go.bug.st/serial/unixutils
+go/version
+golang.org/x/crypto/argon2
+golang.org/x/crypto/blake2b
+golang.org/x/crypto/chacha20
+golang.org/x/crypto/cryptobyte
+golang.org/x/crypto/curve25519
+golang.org/x/crypto/internal/poly1305
+golang.org/x/image/font
+golang.org/x/image/font/opentype
+golang.org/x/image/font/sfnt
+golang.org/x/image/math/fixed
+golang.org/x/image/vector
+golang.org/x/net/dns/dnsmessage
+golang.org/x/net/html
+golang.org/x/net/html/atom
+golang.org/x/net/internal/socks
+golang.org/x/net/proxy
+golang.org/x/text/encoding
+golang.org/x/text/encoding/charmap
+golang.org/x/text/encoding/internal
+golang.org/x/text/transform
+golang.org/x/tools/go/buildutil
+golang.org/x/tools/go/internal/cgo
+golang.org/x/tools/go/loader
+golang.org/x/tools/internal/gocommand
+golang.org/x/tools/internal/imports
+golang.org/x/tools/internal/modindex
+golang.org/x/tools/internal/stdlib
+gopkg.in/yaml%2ev2
+gopkg.in/yaml%2ev3
+iter
+log/slog
+log/slog/internal/buffer
+modernc.org/libc
+modernc.org/libc/sys/types
+modernc.org/libc/uuid/uuid
+modernc.org/mathutil
+modernc.org/memory
+modernc.org/sqlite
+modernc.org/sqlite/lib
+modernc.org/sqlite/vtab
+slices
+slices.BinarySearchFunc[go.shape.[]archive/zip.fileListEntry,go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.BinarySearchFunc[go.shape.[]go/token
+slices.DeleteFunc[go.shape.[][]*crypto/x509.Certificate,go.shape.[]*crypto/x509
+slices.DeleteFunc[go.shape.[]crypto/tls
+slices.DeleteFunc[go.shape.[]wpsd/internal/freqclash
+slices.DeleteFunc[go.shape.[]wpsd/internal/integrations
+slices.DeleteFunc[go.shape.[]wpsd/internal/profilesched
+slices.DeleteFunc[go.shape.[]wpsd/internal/storetypes
+slices.Insert[go.shape.[]vendor/golang.org/x/net/dns/dnsmessage.SVCParam,go.shape.struct { Key vendor/golang.org/x/net/dns/dnsmessage
+slices.breakPatternsCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.breakPatternsCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.breakPatternsCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.breakPatternsCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.breakPatternsCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.breakPatternsCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.breakPatternsCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.breakPatternsCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.breakPatternsCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.breakPatternsCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.breakPatternsCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.choosePivotCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.choosePivotCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.choosePivotCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.choosePivotCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.choosePivotCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.choosePivotCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.choosePivotCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.choosePivotCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.choosePivotCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.choosePivotCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.choosePivotCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.heapSortCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.heapSortCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.heapSortCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.heapSortCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.heapSortCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.heapSortCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.heapSortCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.heapSortCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.heapSortCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.heapSortCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.heapSortCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.medianCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.medianCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.medianCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.medianCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.medianCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.medianCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.medianCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.medianCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.medianCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.medianCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.medianCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.partialInsertionSortCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.partialInsertionSortCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.partialInsertionSortCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.partialInsertionSortCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.partialInsertionSortCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.partialInsertionSortCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.partialInsertionSortCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.partialInsertionSortCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.partialInsertionSortCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.partialInsertionSortCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.partialInsertionSortCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.partitionCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.partitionCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.partitionCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.partitionCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.partitionCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.partitionCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.partitionCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.partitionCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.partitionCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.partitionCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.partitionCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.partitionEqualCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.partitionEqualCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.partitionEqualCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.partitionEqualCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.partitionEqualCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.partitionEqualCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.partitionEqualCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.partitionEqualCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.partitionEqualCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.partitionEqualCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.partitionEqualCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.pdqsortCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.pdqsortCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.pdqsortCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.pdqsortCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.pdqsortCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.pdqsortCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.pdqsortCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.pdqsortCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.pdqsortCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.pdqsortCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.pdqsortCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.rotateCmpFunc[go.shape.struct { net.addr net.IPAddr; net.addrAttr net.ipAttr; net.src net/netip
+slices.rotateCmpFunc[go.shape.struct { wpsd/internal/pagefilters.n int; wpsd/internal/pagefilters.r wpsd/internal/pagefilters
+slices.rotateLeft[go.shape.struct { Key vendor/golang.org/x/net/dns/dnsmessage
+slices.siftDownCmpFunc[go.shape.interface { Exported() bool; Id() string; Name() string; Parent() *go/types.Scope; Pkg() *go/types.Package; Pos() go/token.Pos; String() string; Type() go/types.Type; go/types.order() uint32; go/types.sameId(*go/types.Package, string, bool) bool; go/types.scopePos() go/token.Pos; go/types.setOrder(uint32); go/types.setParent(*go/types.Scope); go/types.setScopePos(go/token.Pos); go/types.setType(go/types
+slices.siftDownCmpFunc[go.shape.interface { Info() (io/fs.FileInfo, error); IsDir() bool; Name() string; Type() io/fs
+slices.siftDownCmpFunc[go.shape.struct { Name string; Value string; Quoted bool; Domain string; Path string; SameSite string; Secure bool; HttpOnly bool; Persistent bool; HostOnly bool; Expires time.Time; Creation time.Time; LastAccess time.Time; net/http/cookiejar
+slices.siftDownCmpFunc[go.shape.struct { archive/zip.name string; archive/zip.file *archive/zip.File; archive/zip.isDir bool; archive/zip
+slices.siftDownCmpFunc[go.shape.struct { compress/bzip2.code uint32; compress/bzip2.codeLen uint8; compress/bzip2
+slices.siftDownCmpFunc[go.shape.struct { compress/bzip2.value uint16; compress/bzip2
+slices.siftDownCmpFunc[go.shape.struct { encoding/json.name string; encoding/json.nameBytes []uint8; encoding/json.nameNonEsc string; encoding/json.nameEscHTML string; encoding/json.tag bool; encoding/json.index []int; encoding/json.typ reflect.Type; encoding/json.omitEmpty bool; encoding/json.omitZero bool; encoding/json.isZero func(reflect.Value) bool; encoding/json.quoted bool; encoding/json.encoder encoding/json
+slices.siftDownCmpFunc[go.shape.struct { encoding/json.v reflect.Value; encoding/json
+slices.siftDownCmpFunc[go.shape.struct { net/http.key string; net/http
+slices.siftDownCmpFunc[go.shape.struct { wpsd/internal/api.label string; wpsd/internal/api
+slices.siftDownCmpFunc[go.shape.struct { wpsd/internal/configstore.name string; wpsd/internal/configstore.f wpsd/internal/configstore
+slices.stableCmpFunc[go.shape.struct { net.addr net.IPAddr; net.addrAttr net.ipAttr; net.src net/netip
+slices.stableCmpFunc[go.shape.struct { wpsd/internal/pagefilters.n int; wpsd/internal/pagefilters.r wpsd/internal/pagefilters
+slices.symMergeCmpFunc[go.shape.struct { net.addr net.IPAddr; net.addrAttr net.ipAttr; net.src net/netip
+slices.symMergeCmpFunc[go.shape.struct { wpsd/internal/pagefilters.n int; wpsd/internal/pagefilters.r wpsd/internal/pagefilters
+unique
+unique.(*Handle[net/netip
+unique.(*canonMap[go.shape.struct { net/netip.isV6 bool; net/netip
+unique.(*canonMap[net/netip
+unique.(*entry[go.shape.struct { net/netip.isV6 bool; net/netip
+unique.(*uniqueMap[net/netip
+unique.Handle[net/netip
+unique.Make[go.shape.struct { net/netip.isV6 bool; net/netip
+unique.clone[go.shape.struct { net/netip.isV6 bool; net/netip
+unique.newCanonMap[go.shape.struct { net/netip.isV6 bool; net/netip
+unique.newEntryNode[go.shape.struct { net/netip.isV6 bool; net/netip
+unique.uniqueMap[net/netip
+weak
+weak.(*Pointer[crypto/ecdsa
+weak.(*Pointer[crypto/x509
+weak.(*Pointer[net/netip
+weak.Make[go.shape.struct { crypto/ecdsa.PublicKey; D *math/big
+weak.Make[go.shape.struct { net/netip.isV6 bool; net/netip
+weak.Pointer[crypto/ecdsa
+weak.Pointer[crypto/x509
+weak.Pointer[net/netip

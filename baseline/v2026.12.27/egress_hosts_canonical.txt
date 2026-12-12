@@ -1,0 +1,17 @@
+# Authoritative WPSD egress hosts (hand-verified, doc 10). Auto-extracted
+# egress_hosts.txt / egress_hosts_raw.txt are diff-signal only (string-packing noise).
+api.wpsd.direct          # signed API: report/register/cert/alerts/integrity/lookup
+find.wpsd.direct         # find-my-device registration
+license.wpsd.radio       # licensing / entitlement
+account.wpsd.radio       # account
+updates.wpsd.radio       # OS/image updates
+wp-updates.wpsd.radio    # package updates (primary)
+wp-updates.ham-tak.org   # package updates (mirror)
+live.wpsd.radio          # WPSD Live (opt-in audio/telemetry)
+plan.wpsd.direct         # roll-call / nets plans
+api.brandmeister.network # user integration (opt-in)
+api.tgif.network         # user integration (opt-in)
+api.freestar.network     # user integration (opt-in)
+api.telegram.org         # user integration (opt-in)
+discord.com              # user integration (opt-in)
+api.pushover.net         # user integration (opt-in, validate)
