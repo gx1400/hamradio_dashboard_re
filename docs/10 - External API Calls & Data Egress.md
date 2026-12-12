@@ -156,3 +156,14 @@ license server** `api.wpsd.direct` at **`/v1/integrity`**, via the signed `direc
 client (`X-WPSD-*` headers). Sent only when the finding digest changes or is >24 h
 stale; opt-out not evident (runs on installed devices). **Observed** endpoint/flow;
 transport inferred (signed `direct` channel).
+
+
+## Wave-2 egress additions (see doc 21)
+- **TLS cert issuance:** `api.wpsd.direct` `POST /v1/cert` (device-generated CSR) +
+  `GET /v1/cert` (poll). CSR only; the ECDSA P-256 private key never leaves.
+- **MQTT external publisher** (`internal/integrations`): **opt-in** — connects to
+  the *user-configured* broker (e.g. `homeassistant.local` 1883 / TLS 8883) and
+  publishes HA discovery + state + metrics. No WPSD-side MQTT egress.
+- **`natcheck`:** **LAN-only** (SSDP multicast + unicast to the gateway; external
+  IP from the router). No STUN / no external calls — but it *creates* exposure by
+  asking the router (UPnP/NAT-PMP) to open inbound D-Star UDP port-forwards.

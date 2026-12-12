@@ -54,4 +54,13 @@ hashes shipped files and **reports to `api.wpsd.direct/v1/integrity`**.
 **server** binary to confirm its peer-cred check + per-op arg validation (the one
 inferred piece of BE-2).
 
-_(BE-4…FE-1 pending.)_
+**Wave 2 complete (BE-4, BE-5, BE-6) → doc 21.** Headlines: TLS cert is a
+**CSR-broker** to `api.wpsd.direct/v1/cert` (no on-device ACME; key stays local);
+the embedded MQTT broker is **unauthenticated but loopback-only** (on-box IPC bus,
+not LAN-exposed) while the external HA publisher is opt-in; `netsetup` runs the
+recovery-AP/portal state machine and **`natcheck` actively opens inbound router
+port-forwards** (UPnP IGD + NAT-PMP) for D-Star — LAN-only traffic, but it creates
+inbound exposure.
+
+_(Remaining: BE-7…BE-10, FE-1, plus follow-ups BE-2b (wpsd-helper server binary)
+and the smaller opens noted in docs 19/21.)_
