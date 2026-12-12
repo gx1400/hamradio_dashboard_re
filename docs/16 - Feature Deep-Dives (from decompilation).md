@@ -57,8 +57,14 @@ paths** `/v1/alerts/alive` (heartbeat), `/v1/alerts/events`, `/v1/alerts/invento
 own API). **WPSD servers then fan out** to email/push/Discord/Slack, and apply
 quiet hours; alerts are **configured at `account.wpsd.radio`**. Because alerts
 originate server-side, you're notified even when the device is offline (missed
-heartbeat). Transport is the WPSD server channel (signed-client, *inferred*).
-**Confidence: high on endpoints/flow; transport inferred.**
+heartbeat).
+**Transport (confirmed):** `alerts.(*Watcher).send` POSTs via its injected
+`alerts.Deps.Call func(ctx, method, path, reqBody, respPtr) (int, error)` — the
+signature of the **signed `direct` client's `call`** method. So alert POSTs ride
+the same channel as register/report, carrying the `X-WPSD-Key/Signature/Nonce/
+Time` headers (doc 10). `Deps` injects only data accessors (`Services`, `Links`,
+`Faults`, `ModemSilent`, `Now`, `devstate.Store`) — no home-network data.
+**Confidence: high.**
 
 ## 4. Access Control (who may key up) *(api `cleanAllowList`, MMDVM `SelfOnly`)*
 **What:** restrict who can use the hotspot over the air. **Private use** maps to
@@ -162,13 +168,18 @@ Account,Radio,Keep,Owner,Backup,Pending}`; `Station{callsign,dmr_id,nxdn_id,lat,
 location}`, `Modem{board,port}`, `Account{claim}` (WPSD-account claim code). The
 device applies it on first boot without a keyboard. **Confidence: high.**
 
-## 14. Command line — `wpsd` *(reference)*
-**What:** a CLI mirroring dashboard actions for scripts/automation — switch
-profiles, link a reflector, nightly backup. Observed verbs: `password` (change
-owner password), `backup` (`-c` writes to stdout), `profile` (`--update`/
-`--save-as`/`--discard`), `delete`/`system` (require `-y` when non-interactive).
-Each command "does exactly what the same button does". **Confidence: medium**
-(command set from strings; dispatch not fully mapped).
+## 14. Command line — `wpsd` *(pkg `main`)*
+**What:** a CLI mirroring dashboard actions for scripts/automation.
+**Architecture (confirmed):** `main.main` → `main.parseFlags`/`main.checkArgs`
+dispatches **15 subcommands** (`main.<name>Cmd`): **`backup`, `cw`, `hostfiles`,
+`link`, `unlink`, `live`, `mode`, `password`, `profile`, `qrm`, `seventyThree`
+(73), `status`, `summary`, `update`, `version`**. Commands run through
+`main.cliEnv` which calls the **local device API** (`cliEnv.api`, `deviceInfo`,
+`showLinks`, `printJSON`) — i.e. each command does exactly what the matching
+dashboard button does. `backup` streams with `-c` to stdout (`backupRun.make/
+inspect/restore/send`); `profile` takes `--update`/`--save-as`/`--discard`;
+destructive commands require `-y` when non-interactive (`askTerminal`/`isTerminal`).
+**Confidence: high.**
 
 ## Coverage result
 Gaps 1–15 from doc 15 are now confirmed in the binary and documented here;

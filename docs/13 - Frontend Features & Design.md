@@ -85,6 +85,24 @@ Grounded in carved UI copy; each maps to a backend package / API path.
     frequency-/ID-clash checks (`freqclash`/`idclash`), air test (`airtest`).
 18. **Guide** — in-app help guide (localized; the large `guide/i18n` tree on the
     data partition).
+19. **Crossings (cross-mode)** — bridge a radio in one mode onto another mode's
+    network (any of D-Star/DMR/YSF/P25/NXDN/M17 ↔ any other). Some pairings need an
+    **AMBE transcoding stick** (DVMEGA DVstick 30); others are transcode-free.
+    Grid UI with talkgroup ranges and DG-IDs. (`ambe` vocoder server + `xmode`;
+    `mmdvm-crossmode.service`.) Deep dive: doc 16 §1.
+20. **Owner Alerts** — device-health notifications (service failed, link down,
+    modem silent) delivered by **email / phone-web push / Discord / Slack** with
+    quiet hours. Configured at `account.wpsd.radio`; sent from WPSD's servers so
+    you're told even when the device is offline. (`alerts`.) Deep dive: doc 16 §3.
+21. **Access Control** — who may key up the hotspot over the air: **private use**
+    (MMDVM `SelfOnly`), an **allow-list** of extra IDs ("also let in"), and devices
+    for other people. Radio ▸ Access Control (Advanced). Deep dive: doc 16 §4.
+
+> The dashboard also has a **Basic/Advanced view toggle** that hides Advanced
+> pages (search still finds them). Further feature areas confirmed in the binary
+> — Roll Call, Custom Settings, DMR Dial Plan, Reflector Relink, Logs, backup
+> Preview/migration, Repeater, Modem Calibration, the `wpsd` CLI — are detailed in
+> **doc 16**.
 
 ## 4. Localization (observed)
 Backend `guide` + an `X-WPSD-Locale` header and the massive `i18n/` guide tree

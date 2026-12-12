@@ -140,7 +140,9 @@ Two WPSD-server channels confirmed by decompilation of `alerts`/`rollcall`:
   `alerts.Config`). **WPSD servers** then fan out to the owner's email / phone-web
   push / Discord / Slack and apply quiet hours; configured at `account.wpsd.radio`.
   So alert delivery is server-side (works even when the device is down). **Observed**
-  endpoints; transport = signed WPSD client (**inferred**).
+  endpoints; transport **confirmed** — sent via the signed `direct` client
+  (`alerts.Deps.Call` = `direct.(*Client).call`), carrying the
+  `X-WPSD-Key/Signature/Nonce/Time` headers.
 - **Roll Call** — net **check-ins / net-first / favorites / reminders** are sent to
   WPSD (`/api/v1/rollcall*` locally; the directory is WPSD-hosted and shared among
   licensees). `rollcall.CheckIn`/`checkinBody`. **Observed.**

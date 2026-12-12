@@ -154,6 +154,32 @@ Pick/clone a theme ("a built-in theme can't be changed or deleted; make a copy")
 The editor warns on low contrast ("colors are too faint to read (less than
 4.5:1)") — an accessibility guardrail.
 
+## 17. Set up a Crossing (cross-mode) *(observed: `ambe`/`xmode`)*
+**Entry:** Radio ▸ Crossings. **Steps:** (if the pairing needs transcoding) plug in
+an **AMBE stick** → the dashboard detects it (`handleAMBEStick`/`…Rescan`/`…Test`;
+"no AMBE chip answers" if absent) → on the grid, map a source mode to a target
+mode's network with talkgroup ranges / DG-IDs → apply. **Backend:** `applyCrossMode`
+→ `configstore` writes the cross-mode config and (re)starts `mmdvm-crossmode.service`;
+the `ambe` vocoder server bridges the audio. **Guardrail:** transcoding crossings
+refuse to run without a working AMBE stick; your own modes keep working. (doc 16 §1)
+
+## 18. Turn on Owner Alerts *(observed: `alerts`)*
+**Entry:** **account.wpsd.radio** ▸ Alerts (not the device; also surfaced under
+System ▸ Integrations ▸ Monitoring). **Steps:** pick which alert **kinds** (service
+failed, link down, modem silent), set **quiet hours** and where they go (email /
+phone-web push / Discord / Slack), optionally a heartbeat ("alive"). **Backend:**
+the device's `alerts.Watcher` reports faults via the **signed `direct` client** to
+WPSD servers (`/v1/alerts/{alive,events,inventory,stopping}`); **WPSD servers**
+deliver the messages, so you're alerted even if the device goes offline. **Guardrail:**
+everything off until turned on. (doc 16 §3)
+
+## 19. Restrict who can use it — Access Control *(observed: `cleanAllowList`/`SelfOnly`)*
+**Entry:** Radio ▸ Access Control (Advanced; search finds it in Basic). **Steps:**
+choose **Private use** (only your IDs — MMDVM `SelfOnly`), optionally **also let in**
+extra IDs/callsigns (an allow-list, normalised by `cleanAllowList`), or add **devices
+for other people**. **Backend:** written into the MMDVM/gateway config via
+`configstore`; takes effect on the next service (re)start. (doc 16 §4)
+
 ## Cross-references
 `13 - Frontend Features & Design`, `12 - Backend Design & Architecture`,
 `04 - API Surface`/`endpoints.md`, `10 - External API Calls & Data Egress`,
