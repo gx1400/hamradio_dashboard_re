@@ -66,15 +66,27 @@ Time` headers (doc 10). `Deps` injects only data accessors (`Services`, `Links`,
 `Faults`, `ModemSilent`, `Now`, `devstate.Store`) — no home-network data.
 **Confidence: high.**
 
-## 4. Access Control (who may key up) *(api `cleanAllowList`, MMDVM `SelfOnly`)*
-**What:** restrict who can use the hotspot over the air. **Private use** maps to
-MMDVM-Host **`SelfOnly`** mode (only the owner's IDs; `SelfOnlyModeHang…`);
-**"also let in"** is an **allow list** of additional IDs/callsigns
-(`api.cleanAllowList` normalises it); plus "devices for other people".
-**Architecture:** Radio › Access Control (an Advanced page) writes SelfOnly +
-allow entries into the MMDVM/gateway config via `configstore`.
-**Confidence: medium-high** (SelfOnly + allow-list cleaner confirmed; exact per-mode
-field mapping inferred).
+## 4. Access Control (who may key up) *(api `cleanAllowList`/`channelAllowed`, `configstore`)*
+**What:** restrict who can use the hotspot over the air. Radio › Access Control
+(Advanced).
+**Exact config mapping** (verified against the generated INIs on the data
+partition, `wpsd/etc/config/`):
+- **Private use → `SelfOnly=1`** written under **each enabled mode's section** of
+  `MMDVM-Host.ini`: `[D-Star]`, `[DMR]`, `[System Fusion]`, `[P25]`, `[NXDN]`,
+  `[M17]` (firmware-enforced — only the configured ID/callsign keys up).
+- **Also let in (allow-list)** — extra IDs/callsigns, normalised by
+  `api.cleanAllowList`. For **D-Star** it is written to
+  `dstargateway.ini [Access Control] WhiteList=`. For modes with **no** gateway
+  whitelist (DMR/YSF/P25/NXDN/M17 — confirmed absent in those gateways' INIs),
+  WPSD enforces it **in software** via `api.channelAllowed` against the cleaned
+  list, letting named stations through while `SelfOnly` is on.
+- **Block** — `dstargateway.ini [Access Control] BlackList=` (D-Star callsigns)
+  and `DAPNETGateway.ini [General] BlackList=` (paging RICs).
+- (DMR *routing*, not access, uses `DMRGateway.ini TGRewrite*`.)
+All written by `configstore`; applied on the next service (re)start.
+**Confidence: high** — `SelfOnly` sections and the D-Star/DAPNET whitelist/
+blacklist keys observed directly in the generated INIs; the software allow-list
+(`channelAllowed`) for the other modes is inferred-strong.
 
 ## 5. Custom Settings (raw override + auto-rollback) *(pkg `configstore`)*
 **What:** add raw lines to a radio program's INI that have no dashboard field,

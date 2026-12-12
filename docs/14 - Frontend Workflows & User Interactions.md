@@ -177,8 +177,11 @@ everything off until turned on. (doc 16 §3)
 **Entry:** Radio ▸ Access Control (Advanced; search finds it in Basic). **Steps:**
 choose **Private use** (only your IDs — MMDVM `SelfOnly`), optionally **also let in**
 extra IDs/callsigns (an allow-list, normalised by `cleanAllowList`), or add **devices
-for other people**. **Backend:** written into the MMDVM/gateway config via
-`configstore`; takes effect on the next service (re)start. (doc 16 §4)
+for other people**. **Backend:** `configstore` writes `SelfOnly=1` under each
+enabled mode's `MMDVM-Host.ini` section; the allow-list goes to
+`dstargateway.ini [Access Control] WhiteList` for D-Star and is enforced in
+software (`channelAllowed`) for the other modes; blocks use D-Star/DAPNET
+`BlackList`. Applied on the next service (re)start. (doc 16 §4)
 
 ## Cross-references
 `13 - Frontend Features & Design`, `12 - Backend Design & Architecture`,
