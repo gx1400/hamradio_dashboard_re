@@ -49,6 +49,7 @@ analysis workspace and are **not** included in this repo.
 | [11 — License & Auth Walkthrough (Ghidra)](docs/11%20-%20License%20%26%20Auth%20Walkthrough%20%28Ghidra%29.md) | Guided Ghidra tour (addresses + steps) |
 | [12 — Backend Design & Architecture](docs/12%20-%20Backend%20Design%20%26%20Architecture.md) | Go monolith, data model, supervision |
 | [13 — Frontend Features & Design](docs/13%20-%20Frontend%20Features%20%26%20Design.md) | Dashboard stack, design, feature map |
+| [14 — Frontend Workflows & User Interactions](docs/14%20-%20Frontend%20Workflows%20%26%20User%20Interactions.md) | Task flows: setup, updates, backup, users, RF remote |
 
 ## License
 Documentation is licensed **CC BY 4.0**. It describes third-party software but
