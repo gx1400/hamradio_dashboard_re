@@ -11,8 +11,11 @@ Go's `net/http/pprof` is compiled in and mounted by `registerPprof` onto the
 bind). The gate's decision (`auth.(*Service).Gate.func1` @ `0x66b980`) calls
 `auth.classify` @ `0x66b1a0`:
 - `classify` first checks a **5-byte `/api/` prefix**; **any path not under
-  `/api/` returns class 0** (as do explicit public API paths `/api/v1/status`,
-  `/api/v1/live/`).
+  `/api/` returns class 0** (as do explicit public API paths `/api/v1/status`
+  and `/api/v1/auth/*`). *(Corrected: the class-0 API prefix string at rodata
+  `0xf3d7f1` is `/api/v1/auth/`, NOT `/api/v1/live/` as first written — verified
+  by byte-read; `GET /live` is in fact owner-only. See doc 26 for the full
+  399-route authorization matrix.)*
 - `Gate.func1` line 212: **`classify()==0` → serve the request with no auth**
   (`goto` the serve label). Classes 1–4 are the authed tiers (adoption / session /
   owner); their failures return `401/403` via `FUN_0066c750`.

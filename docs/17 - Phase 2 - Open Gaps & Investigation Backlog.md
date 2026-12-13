@@ -108,3 +108,21 @@ After BE-1..BE-10 + FE-1, these per-item opens remain. Status: ☑ closed · ◐
 - ☐ Expand rootfs `/opt/wpsd/share/licenses/WPSD-Palisade/` (third-party licence audit + doc-20 attribution scope-note).
 
 _Phase-3 decompile pass completed (focused `targets.txt`): #1/#2/#3/#4 closed. Remaining ☐ items are feature/frontend/not-yet-analysed residuals above._
+
+
+---
+## Phase 4 (parallel deep-dives — docs 26–30, all claims verified against the binaries)
+- ☑ **API authorization matrix** → doc 26. classify = 5 tiers; 399 ops = 10 public / 35 authed-read / 25 operator-or-owner / 11 privileged-operator / 318 owner-only. Corrects doc 19 (`/api/v1/auth/` not `/api/v1/live/`).
+- ☑ **Supply-chain / update integrity** → doc 27. 2-level signify Ed25519 chain (root `76eb7023cb9fa420` → release `8fa60a525761be74`, keynums verified from shipped key+sig); verify-before-slot-write; apt upgrades on Debian GPG not signify.
+- ☑ **OSS license audit + completeness** → doc 28. weak-pw corpus uncredited (closes doc-20 item); natcheck default-ON, opens UPnP/NAT-PMP for D-Star ports; backup KDF = Argon2id + ChaCha20-Poly1305 (verified by strings).
+- ☑ **wpsd-helper privileged ops** → doc 29. ~50 Ops, single per-connection group gate (confused-deputy at code level), argv-only exec (no `/bin/sh`), signify gate only on os/layer install.
+- ☑ **wpsd-vocoder** → doc 30. No AMBE in software (build strips it); IMBE+Codec2 soft; AMBE/AMBE+2 only on external DVSI stick.
+
+### New open items surfaced (lower priority)
+- ☐ class-3 privileged-operator capability flag: exact name/meaning (Who-struct offset 0x188) — inferred 'full operator', not byte-named.
+- ☐ `/api/setup/*` captive-portal: starts with /api/ so not class-0 on this mux; believed served by a separate first-boot setup path — unconfirmed.
+- ☐ natcheck: exact predicate that makes the D-Star port set non-empty, and whether any setting disables the checker entirely.
+- ☐ backup WRITE-time Argon2id cost params (time/memory/lanes) — only the accepted range is observed; defaults come from the writer settings.
+- ☐ no automatic failed-boot→old-slot rollback found (no tryboot/boot-counter) — appears manual/re-flash (resolved-negative, worth a second look).
+- ☐ helper `wifi.join`/`wifi.save` handler bodies hit DECOMP_FAIL (decompiler timeout) — Op semantics covered, internals not.
+- ☐ vocoder: IMBE patent posture — shipped source is silent.
