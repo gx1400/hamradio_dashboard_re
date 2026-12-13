@@ -52,19 +52,19 @@ All deliverables are on `hermes-work` and the vault. The volatile overlay only e
 | 8 | Auth & cybersecurity observations | **Answered** (static) | 07 |
 
 ## Phase note
-REA's Ghidra provider is **not installed** in this environment (no Java/Ghidra on
-the gateway side). Phase 1 was done **decompiler-free** via the intact Go symbol
-table (`.gopclntab`) + rodata strings + on-disk layout + systemd units. A
-`retool/` container (Dockerfile + compose) is prepared to add arm64 disassembly,
-GoReSym/redress, and optional Ghidra for deeper confirmation — see `retool/README.md`.
-Items still needing disassembly are listed per-doc under "Open".
+Phase 1 was done **decompiler-free** via the intact Go symbol table
+(`.gopclntab`) + rodata strings + on-disk layout + systemd units. Phases 2–4 then
+added a working **Ghidra 12.2 headless pipeline** (container `re-toolbox:ghidra`:
+GoReSym + Ghidra + the `DecompByAddr.java` post-script) and decompiled the gate,
+helper, update, auth, backup and network paths — so later docs are decompilation-
+verified, not symbol-table inference. The reproducible pipeline, release baseline
+and decompile-based changelog procedure are in **doc 24**; the whole workflow is
+captured in the `wpsd-firmware-re` skill. Remaining disassembly items are the
+lower-priority residuals in **doc 17 (Phase 3/4)**.
 
 ## Doc set
-- `01 - Methodology.md`
-- `02 - Architecture & Dependencies.md`
-- `03 - Vocoder.md`
-- `04 - API Surface.md`
-- `05 - Open Questions & Phase 1 Plan.md`
-- `06 - Licensing & Phone-Home.md`
-- `07 - Security & Auth Observations.md`
-- `../retool/` — RE-toolbox container (Dockerfile, compose, README)
+**Foundations:** `01 Methodology` · `02 Architecture & Dependencies` · `25 Technology Stack & Frameworks`
+**Components:** `03 Vocoder` · `04 API Surface` · `12 Backend Design` · `13 Frontend Features` · `14 Frontend Workflows` · `30 wpsd-vocoder (codec, patent, invocation)`
+**Licensing / phone-home / egress:** `06 Licensing & Phone-Home` · `10 External API Calls & Data Egress` · `11 License & Auth Walkthrough (Ghidra)`
+**Security deep-dives:** `07 Security & Auth Observations` · `18 Agent-Instruction & Injection Audit` · `19 pprof/Secrets/Helper/Trust/Integrity` · `20 Embedded Weak-Password List` · `21 TLS/MQTT/Network & NAT` · `22 Discovery-GeoIP/Audio/Supervision-Audit` · `23 Screens/SPA/Helper Server` · `26 API Authorization Matrix` · `27 Supply-Chain & Update Integrity` · `28 OSS License Audit & Security Completeness` · `29 wpsd-helper Privileged Operations`
+**Synthesis & process:** `05 Open Questions & Phase 1 Plan` · `08 Case Study — Protection Architecture & RE Tradeoffs` · `15 Documentation Coverage & Gap Analysis` · `16 Feature Deep-Dives` · `17 Phase 2/3/4 Open Gaps & Backlog` · `24 Release Baseline & Changelog Procedure` · **`31 Security Posture & Findings Summary` (capstone — start here for the verdict)**
