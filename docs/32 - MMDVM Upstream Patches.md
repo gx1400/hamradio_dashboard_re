@@ -75,6 +75,61 @@ For any row: `git clone <repo>`, `git checkout <commit>`, `git apply
 mmdvm-patches/<name>.diff`, then build with the listed command. The diffs apply
 against the exact pinned commit in the provenance table.
 
+## Upstreamability — could these be submitted as PRs?
+Short answer: **mostly no — this is deliberately a downstream integration fork,
+not PR-ready material** — with one narrow exception. `observed` from the diffs +
+a check of current upstream (GitHub API, this release date).
+
+Two facts that reframe the usual assumptions:
+- **The bases are NOT stale.** WPSD pins to upstream **HEAD** — MMDVM-Host
+  `84afb182` and MMDVM-CrossMode `afdbbea2` are the *latest* upstream commits
+  (same dates as this release). So rebasing is not the blocker; the diffs apply
+  to today's upstream.
+- **Upstream MMDVMHost genuinely lacks the M17 code WPSD adds** (`M17Control.cpp`
+  → 404 upstream) and lacks `VoiceTap.cpp` (404). So there is one real feature
+  delta, plus confirmed WPSD-only glue.
+
+### Verdict by component
+| Patch | Upstreamable? | Why |
+|---|---|---|
+| mbelib-neo | **Never** | Deletion-only (−16,869) stripping AMBE/TETRA for patent avoidance; upstream won't delete working codecs. |
+| MMDVM-CrossMode | No (as-is) | 24 MQTT lines — `MQTTConnection`, `GatewayMQTTName`, reflector-links-over-MQTT: hard-wired to WPSD's on-box MQTT bus + dashboard. |
+| M17Gateway | No | 123 MQTT lines — almost entirely WPSD-dashboard coupling. |
+| Display-Driver | No | 64 WPSD path/theming hits — vendor display customization. |
+| DMR/YSF/P25/NXDN/DStar/APRS/DAPNET | No (one exception, below) | WPSD **APRS identity + branding + build flags** (see triage). |
+| MMDVM-Host | Only candidate, with surgery | Adds a genuinely-absent **M17 mode** — but entangled in the same files with WPSD-specific `VoiceInput`/`VoiceTap` (dashboard "Talk") and WPSD behavior/comments. |
+
+### Gateway diff triage (line-level)
+Nearly all of the small gateway changes encode **WPSD's own APRS identity**, not
+general fixes, so they cannot go upstream:
+- APRS **TOCALL `APCHP0`** (W0CHP's registered APRS device identifier) replaces
+  the upstream destination in every gateway's `APRSWriter`.
+- A hardcoded **`">Powered by WPSD (https://wpsd.radio)"`** status beacon and a
+  hardcoded **`"Wi"`** APRS symbol.
+- `Version.h` bumped to `…_WPSD` strings (APRSGateway/DAPNETGateway are *only*
+  this).
+- `Makefile`: flip `-DUSE_GPSD` on and link `-lgps` + `-lmosquitto` (MQTT) — a
+  WPSD build choice, not a code change upstream needs.
+- A beacon-SSID/suffix behavior tweak (use `[APRS] Suffix`, keep `[General]
+  Suffix` out of APRS) — a WPSD policy choice, not a bug fix.
+
+**The one separable, general improvement:** DMRGateway adds a configurable
+**`Hardware`** option (`Conf::getInfoHardware`, `.ini` key) for the modem/hardware
+string reported to networks, defaulting to `MMDVM` (duplex) / `MMDVM_DMO`
+(simplex). It has **no WPSD coupling** (no MQTT, no branding, no WPSD path) and
+would be a clean small PR *if* cherry-picked out of the surrounding APRS/branding
+changes in the same diff.
+
+### Practical ceiling
+Licensing is not a barrier (all GPL-2.0; new files already carry W0CHP
+copyright; no CLA). The real limiters are **WPSD coupling** and **maintainer
+practice**: the G4KLX projects are largely solo-maintained and historically merge
+few external PRs — fork-and-maintain is the norm, which is exactly why WPSD
+carries these as a private fork. Realistic path: keep forking for ~90% of this;
+the only pieces worth raising upstream (via an issue first, to gauge interest)
+are the MMDVMHost **M17 mode** and the DMRGateway **`Hardware`** option — and the
+M17 work needs the general code separated from the WPSD voice-tap glue first.
+
 ## Licensing
 These patches are derivative works of their GPL-2.0 upstreams and are therefore
 GPL-2.0 themselves. Each component's upstream `LICENCE`/`LICENSE` ships under
