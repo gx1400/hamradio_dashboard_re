@@ -1,0 +1,99 @@
+diff --git a/P25Gateway/APRSWriter.cpp b/P25Gateway/APRSWriter.cpp
+index bdbe0e3..46afab7 100644
+--- a/P25Gateway/APRSWriter.cpp
++++ b/P25Gateway/APRSWriter.cpp
+@@ -74,7 +74,7 @@ m_sentLongitude(0.0)
+ 
+ 	if (!suffix.empty()) {
+ 		m_callsign.append("-");
+-		m_callsign.append(suffix.substr(0U, 1U));
++		m_callsign.append(suffix.substr(0U, 2U));
+ 	}
+ }
+ 
+@@ -246,14 +246,15 @@ void CAPRSWriter::sendIdFrameFixed()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG04,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (m_latitude < 0.0F)  ? 'S' : 'N', symbol[0],
+ 		lon, (m_longitude < 0.0F) ? 'W' : 'E', symbol[1],
+-		float(m_height) * 3.28F, band, desc);
++		float(m_height) * 3.28F, band, desc,
++		m_callsign.c_str());
+ 
+ 	write(output);
+ }
+@@ -443,10 +444,10 @@ void CAPRSWriter::sendIdFrameMobile()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (rawLatitude < 0.0)  ? 'S' : 'N', symbol[0],
+ 		lon, (rawLongitude < 0.0) ? 'W' : 'E', symbol[1]);
+@@ -467,7 +468,7 @@ void CAPRSWriter::sendIdFrameMobile()
+ 	if (m_fixAltitudeValid)
+ 		::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "/A=%06.0f", m_fixAltitude * 3.28084);
+ 
+-	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n", band, desc);
++	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n", band, desc, m_callsign.c_str());
+ 
+ 	write(output);
+ }
+diff --git a/P25Gateway/Makefile b/P25Gateway/Makefile
+index 75b68ca..3f96ac2 100644
+--- a/P25Gateway/Makefile
++++ b/P25Gateway/Makefile
+@@ -2,12 +2,12 @@ CC      = cc
+ CXX     = c++
+ 
+ # Use the following CFLAGS and LIBS if you don't want to use gpsd.
+-CFLAGS  = -g -O3 -Wall -std=c++0x -MMD -MD -pthread
+-LIBS    = -lpthread -lmosquitto
++#NOGPSD CFLAGS  = -g -O3 -Wall -std=c++0x -MMD -MD -pthread
++#NOGPSD LIBS    = -lpthread -lmosquitto
+ 
+ # Use the following CFLAGS and LIBS if you do want to use gpsd.
+-#CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++0x -MMD -MD -pthread
+-#LIBS    = -lpthread -lgps -lmosquitto
++CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++0x -MMD -MD -pthread
++LIBS    = -lpthread -lgps -lmosquitto
+ 
+ LDFLAGS = -g
+ 
+diff --git a/P25Gateway/Version.h b/P25Gateway/Version.h
+index 9aeb94a..bb677bb 100644
+--- a/P25Gateway/Version.h
++++ b/P25Gateway/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20261028";
++const char* VERSION = "20261028_WPSD";
+ 
+ #endif
+diff --git a/P25Parrot/Version.h b/P25Parrot/Version.h
+index 4f910ad..64e148c 100644
+--- a/P25Parrot/Version.h
++++ b/P25Parrot/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20260217";
++const char* VERSION = "20260217_WPSD";
+ 
+ #endif

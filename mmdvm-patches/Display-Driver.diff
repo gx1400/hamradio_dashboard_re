@@ -1,0 +1,3229 @@
+diff --git a/Conf.cpp b/Conf.cpp
+index d557d27..dcddcc4 100644
+--- a/Conf.cpp
++++ b/Conf.cpp
+@@ -90,6 +90,7 @@ m_nextionGroupsFile(),
+ m_nextionSleepWhenIdle(0U),
+ m_nextionDMRIdFile(),
+ m_nextionNXDNIdFile(),
++m_nextionUserDataMask(0x7FU),
+ m_oledType(3U),
+ m_oledBrightness(0U),
+ m_oledInvert(false),
+@@ -285,6 +286,9 @@ bool CConf::read()
+ 				m_nextionDMRIdFile = value;
+ 			else if (::strcmp(key, "NXDNIdFile") == 0)
+ 				m_nextionNXDNIdFile = value;
++			else if (::strcmp(key, "SendUserDataMask") == 0)	// WPSD: as legacy's NextionDriver
++				m_nextionUserDataMask = (value[0] == '0' && (value[1] == 'b' || value[1] == 'B')) ?
++					(unsigned int)::strtoul(value + 2, nullptr, 2) : (unsigned int)::strtoul(value, nullptr, 0);
+ 		} else if (section == SECTION::OLED) {
+ 			if (::strcmp(key, "Type") == 0)
+ 				m_oledType = (unsigned char)::atoi(value);
+@@ -540,6 +544,11 @@ std::string CConf::getFile() const
+ 	return m_file;
+ }
+ 
++unsigned int CConf::getNextionUserDataMask() const
++{
++	return m_nextionUserDataMask;
++}
++
+ unsigned char CConf::getOLEDType() const
+ {
+ 	return m_oledType;
+diff --git a/Conf.h b/Conf.h
+index 19d58bf..ca88930 100644
+--- a/Conf.h
++++ b/Conf.h
+@@ -94,6 +94,7 @@ public:
+ 	std::string  getNextionDMRIdFile() const;
+ 	std::string  getNextionNXDNIdFile() const;
+ 	std::string  getFile() const;
++	unsigned int getNextionUserDataMask() const;
+ 
+ 	// The OLED section
+ 	unsigned char  getOLEDType() const;
+@@ -169,6 +170,7 @@ private:
+ 	unsigned int m_nextionSleepWhenIdle;
+ 	std::string  m_nextionDMRIdFile;
+ 	std::string  m_nextionNXDNIdFile;
++	unsigned int m_nextionUserDataMask;
+   
+ 	unsigned char m_oledType;
+ 	unsigned char m_oledBrightness;
+diff --git a/Defines.h b/Defines.h
+index 935ed74..bcc6d91 100644
+--- a/Defines.h
++++ b/Defines.h
+@@ -26,6 +26,7 @@ const unsigned char MODE_YSF     = 3U;
+ const unsigned char MODE_P25     = 4U;
+ const unsigned char MODE_NXDN    = 5U;
+ const unsigned char MODE_POCSAG  = 6U;
++const unsigned char MODE_M17     = 7U;
+ 
+ const unsigned char MODE_FM      = 10U;
+ 
+diff --git a/Display.cpp b/Display.cpp
+index 38a77ea..23bfd1f 100644
+--- a/Display.cpp
++++ b/Display.cpp
+@@ -301,6 +301,36 @@ void CDisplay::clearNXDN()
+ 	}
+ }
+ 
++void CDisplay::writeM17(const std::string& source, const std::string& dest, const std::string& type)
++{
++	m_timer1.start();
++	m_mode1 = MODE_IDLE;
++
++	writeM17Int(source, dest, type);
++}
++
++void CDisplay::writeM17RSSI(int rssi)
++{
++	if (rssi != 0)
++		writeM17RSSIInt(rssi);
++}
++
++void CDisplay::writeM17BER(float ber)
++{
++	writeM17BERInt(ber);
++}
++
++void CDisplay::clearM17()
++{
++	if (m_timer1.hasExpired()) {
++		clearM17Int();
++		m_timer1.stop();
++		m_mode1 = MODE_IDLE;
++	} else {
++		m_mode1 = MODE_M17;
++	}
++}
++
+ void CDisplay::writePOCSAG(uint32_t ric, const std::string& message)
+ {
+ 	m_timer1.start();
+@@ -399,6 +429,41 @@ void CDisplay::writeCommand(const std::string& command)
+ 	writeCommandInt(command);
+ }
+ 
++void CDisplay::writeSetupAP(bool active, const std::string& ssid, const std::string& ipV4)
++{
++	writeSetupAPInt(active, ssid, ipV4);
++}
++
++void CDisplay::writeDevice(const std::string& id)
++{
++	writeDeviceInt(id);
++}
++
++void CDisplay::writeCaller(const std::string& mode, const std::string& src, const std::string& name, const std::string& city, const std::string& state, const std::string& country)
++{
++	writeCallerInt(mode, src, name, city, state, country);
++}
++
++void CDisplay::writeUserData(const std::string& mode, unsigned int slot, const std::string& src, const std::string& callsign, const std::string& name, const std::string& city, const std::string& state, const std::string& country)
++{
++	writeUserDataInt(mode, slot, src, callsign, name, city, state, country);
++}
++
++void CDisplay::writeTarget(const std::string& mode, unsigned int slot, const std::string& dst, const std::string& name)
++{
++	writeTargetInt(mode, slot, dst, name);
++}
++
++void CDisplay::writeNotice(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs)
++{
++	if (secs == 0U)
++		secs = 8U;
++	else if (secs > 30U)
++		secs = 30U;
++
++	writeNoticeInt(slot, title, action, result, failed, secs);
++}
++
+ void CDisplay::clock(unsigned int ms)
+ {
+ 	m_timer1.clock(ms);
+@@ -429,6 +494,11 @@ void CDisplay::clock(unsigned int ms)
+ 			m_mode1 = MODE_IDLE;
+ 			m_timer1.stop();
+ 			break;
++		case MODE_M17:
++			clearM17Int();
++			m_mode1 = MODE_IDLE;
++			m_timer1.stop();
++			break;
+ 		case MODE_POCSAG:
+ 			clearPOCSAGInt();
+ 			m_mode1 = MODE_IDLE;
+@@ -510,6 +580,14 @@ void CDisplay::writeNXDNRSSIInt(int rssi)
+ {
+ }
+ 
++void CDisplay::writeM17RSSIInt(int rssi)
++{
++}
++
++void CDisplay::writeM17BERInt(float ber)
++{
++}
++
+ void CDisplay::writeNXDNBERInt(float ber)
+ {
+ }
+@@ -553,3 +631,27 @@ void CDisplay::writeNXDNCallerInt(unsigned int id)
+ void CDisplay::writeCommandInt(const std::string& command)
+ {
+ }
++
++void CDisplay::writeSetupAPInt(bool active, const std::string& ssid, const std::string& ipV4)
++{
++}
++
++void CDisplay::writeDeviceInt(const std::string& id)
++{
++}
++
++void CDisplay::writeCallerInt(const std::string& mode, const std::string& src, const std::string& name, const std::string& city, const std::string& state, const std::string& country)
++{
++}
++
++void CDisplay::writeUserDataInt(const std::string& mode, unsigned int slot, const std::string& src, const std::string& callsign, const std::string& name, const std::string& city, const std::string& state, const std::string& country)
++{
++}
++
++void CDisplay::writeTargetInt(const std::string& mode, unsigned int slot, const std::string& dst, const std::string& name)
++{
++}
++
++void CDisplay::writeNoticeInt(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs)
++{
++}
+diff --git a/Display.h b/Display.h
+index 5f97352..c709c2c 100644
+--- a/Display.h
++++ b/Display.h
+@@ -86,6 +86,11 @@ public:
+ 	void writeNXDNBER(float ber);
+ 	void clearNXDN();
+ 
++	void writeM17(const std::string& source, const std::string& dest, const std::string& type);
++	void writeM17RSSI(int rssi);
++	void writeM17BER(float ber);
++	void clearM17();
++
+ 	void writePOCSAG(uint32_t ric, const std::string& message);
+ 	void clearPOCSAG();
+ 
+@@ -106,6 +111,20 @@ public:
+ 
+ 	void writeCommand(const std::string& command);
+ 
++	// WPSD: the device's own Wi-Fi network (Setup-AP) and who a DMR/NXDN
++	// caller is, sent by wpsd on the info topic.
++	void writeSetupAP(bool active, const std::string& ssid, const std::string& ipV4);
++	void writeDevice(const std::string& id);
++	void writeCaller(const std::string& mode, const std::string& src, const std::string& name, const std::string& city, const std::string& state, const std::string& country);
++	// WPSD: a short message from wpsd for a few seconds (an RF Remote
++	// command's result): slot is the DMR slot it is about (0: none).
++	void writeNotice(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs);
++
++	// WPSD: who a caller is, for a Nextion (with the DMR slot and their
++	// callsign), and what a DMR call's talkgroup is called.
++	void writeUserData(const std::string& mode, unsigned int slot, const std::string& src, const std::string& callsign, const std::string& name, const std::string& city, const std::string& state, const std::string& country);
++	void writeTarget(const std::string& mode, unsigned int slot, const std::string& dst, const std::string& name);
++
+ 	virtual void close() = 0;
+ 
+ 	void clock(unsigned int ms);
+@@ -143,6 +162,11 @@ protected:
+ 	virtual void writeNXDNBERInt(float ber);
+ 	virtual void clearNXDNInt() = 0;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) = 0;
++	virtual void writeM17RSSIInt(int rssi);
++	virtual void writeM17BERInt(float ber);
++	virtual void clearM17Int() = 0;
++
+ 	virtual void writePOCSAGInt(uint32_t ric, const std::string& message) = 0;
+ 	virtual void clearPOCSAGInt() = 0;
+ 
+@@ -161,6 +185,12 @@ protected:
+ 	virtual void writeProgramsInt(const std::vector<std::string>& running);
+ 	virtual void writeDMRCallerInt(unsigned int slotNo, unsigned int id);
+ 	virtual void writeNXDNCallerInt(unsigned int id);
++	virtual void writeSetupAPInt(bool active, const std::string& ssid, const std::string& ipV4);
++	virtual void writeDeviceInt(const std::string& id);
++	virtual void writeCallerInt(const std::string& mode, const std::string& src, const std::string& name, const std::string& city, const std::string& state, const std::string& country);
++	virtual void writeNoticeInt(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs);
++	virtual void writeUserDataInt(const std::string& mode, unsigned int slot, const std::string& src, const std::string& callsign, const std::string& name, const std::string& city, const std::string& state, const std::string& country);
++	virtual void writeTargetInt(const std::string& mode, unsigned int slot, const std::string& dst, const std::string& name);
+ 
+ 	virtual void writeCommandInt(const std::string& command);
+ 
+diff --git a/Dummy.cpp b/Dummy.cpp
+index 7160394..c0155e6 100644
+--- a/Dummy.cpp
++++ b/Dummy.cpp
+@@ -105,6 +105,16 @@ void CDummy::clearNXDNInt()
+ 	LogDebug("Dummy: clearNXDNInt called");
+ }
+ 
++void CDummy::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++	LogDebug("Dummy: writeM17Int called, source=%s, dest=%s, type=%s", source.c_str(), dest.c_str(), type.c_str());
++}
++
++void CDummy::clearM17Int()
++{
++	LogDebug("Dummy: clearM17Int called");
++}
++
+ void CDummy::writePOCSAGInt(uint32_t ric, const std::string& message)
+ {
+ 	LogDebug("Dummy: writePOCSAGInt called, ric=%u, message=\"%s\"", ric, message.c_str());
+diff --git a/Dummy.h b/Dummy.h
+index 89041a5..622ae91 100644
+--- a/Dummy.h
++++ b/Dummy.h
+@@ -54,6 +54,9 @@ protected:
+ 	virtual void writeNXDNInt(const std::string& source, bool group, unsigned int dest, const std::string& type) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writePOCSAGInt(uint32_t ric, const std::string& message) override;
+ 	virtual void clearPOCSAGInt() override;
+ 
+diff --git a/FrameBufferCanvas.cpp b/FrameBufferCanvas.cpp
+index bb7f8b2..a397eb6 100644
+--- a/FrameBufferCanvas.cpp
++++ b/FrameBufferCanvas.cpp
+@@ -360,6 +360,7 @@ static uint16_t accentFor(unsigned char mode)
+ 	case MODE_YSF:    return RGB(90, 70, 190);   // violet
+ 	case MODE_P25:    return RGB(225, 120, 0);   // amber
+ 	case MODE_NXDN:   return RGB(0, 160, 95);    // green
++	case MODE_M17:    return RGB(0, 131, 0);     // deep green
+ 	case MODE_POCSAG: return RGB(210, 60, 120);  // pink
+ 	case MODE_FM:     return RGB(110, 120, 130); // grey
+ 	default:          return RGB(25, 160, 225);  // MMDVM blue
+@@ -596,6 +597,7 @@ const char* CFrameBufferCanvas::modeName(unsigned char mode)
+ 	case MODE_YSF:    return "FUSION";
+ 	case MODE_P25:    return "P25";
+ 	case MODE_NXDN:   return "NXDN";
++	case MODE_M17:    return "M17";
+ 	case MODE_POCSAG: return "POCSAG";
+ 	case MODE_FM:     return "FM";
+ 	default:          return "MMDVM";
+@@ -1013,6 +1015,21 @@ void CFrameBufferCanvas::writeNXDNRSSIInt(int rssi) { writeDStarRSSIInt(rssi); }
+ void CFrameBufferCanvas::writeNXDNBERInt(float ber) { writeDStarBERInt(ber); }
+ void CFrameBufferCanvas::clearNXDNInt() { clearDStarInt(); }
+ 
++void CFrameBufferCanvas::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++	clearCallFields();
++	char buf[128];
++	::snprintf(buf, sizeof(buf), "%s %s", type.c_str(), source.c_str()); setField("src", buf);
++	setField("dst", dest);
++	m_mode = MODE_M17;
++	touchActivity();
++	markDirty();
++}
++
++void CFrameBufferCanvas::writeM17RSSIInt(int rssi) { writeDStarRSSIInt(rssi); }
++void CFrameBufferCanvas::writeM17BERInt(float ber) { writeDStarBERInt(ber); }
++void CFrameBufferCanvas::clearM17Int() { clearDStarInt(); }
++
+ void CFrameBufferCanvas::writePOCSAGInt(uint32_t ric, const std::string& message)
+ {
+ 	clearCallFields();
+diff --git a/FrameBufferCanvas.h b/FrameBufferCanvas.h
+index c956166..42ca590 100644
+--- a/FrameBufferCanvas.h
++++ b/FrameBufferCanvas.h
+@@ -99,6 +99,11 @@ protected:
+ 	virtual void writeNXDNBERInt(float ber) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void writeM17RSSIInt(int rssi) override;
++	virtual void writeM17BERInt(float ber) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writePOCSAGInt(uint32_t ric, const std::string& message) override;
+ 	virtual void clearPOCSAGInt() override;
+ 
+diff --git a/FrameBufferLayout.cpp b/FrameBufferLayout.cpp
+index 11a888e..9180959 100644
+--- a/FrameBufferLayout.cpp
++++ b/FrameBufferLayout.cpp
+@@ -62,7 +62,7 @@ text "$tx"        x=50%+58 y=198 size=S color=ink fit=50%-74
+ text "$status"    x=center y=220 size=S align=center color=grey fit=fill
+ 
+ # ---- Call: every single-stream mode (the banner adapts to the mode) -----
+-#  D-Star, DMR simplex, System Fusion, P25, NXDN, POCSAG and FM.
++#  D-Star, DMR simplex, System Fusion, P25, NXDN, M17, POCSAG and FM.
+ [page call]
+ banner
+ text "$src"   x=16 y=122 size=M color=ink   fit=100%-32
+diff --git a/HD44780.cpp b/HD44780.cpp
+index b11629a..4dd797b 100644
+--- a/HD44780.cpp
++++ b/HD44780.cpp
+@@ -43,6 +43,7 @@ const unsigned int DMR_RSSI_COUNT   = 4U;    // 4 * 360ms = 1440ms
+ const unsigned int YSF_RSSI_COUNT   = 13U;   // 13 * 100ms = 1300ms 
+ const unsigned int P25_RSSI_COUNT   = 7U;    // 7 * 180ms = 1260ms
+ const unsigned int NXDN_RSSI_COUNT  = 28U;   // 28 * 40ms = 1120ms
++const unsigned int M17_RSSI_COUNT   = 28U;   // 28 * 40ms = 1120ms
+ 
+ CHD44780::CHD44780(unsigned int rows, unsigned int cols, const std::vector<unsigned int>& pins, unsigned int i2cAddress, bool pwm, unsigned int pwmPin, unsigned int pwmBright, unsigned int pwmDim, bool displayClock, bool utc, const std::string& dateFormat, const std::string& timeFormat) :
+ CDisplay(),
+@@ -971,6 +972,64 @@ void CHD44780::clearNXDNInt()
+ 	}
+ }
+ 
++void CHD44780::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++#ifdef USE_ADAFRUIT_DISPLAY
++	adafruitLCDColour(ADAFRUIT_COLOUR::RED);
++#endif
++
++	m_clockDisplayTimer.stop();           // Stop the clock display
++	::lcdClear(m_fd);
++
++	if (m_pwm) {
++		if (m_pwmPin != 1U)
++			::softPwmWrite(m_pwmPin, m_pwmBright);
++		else
++			::pwmWrite(m_pwmPin, (m_pwmBright / 100) * 1024);
++	}
++
++	::lcdPosition(m_fd, 0, 0);
++	::lcdPuts(m_fd, "M17");
++
++	if (m_rows == 2U && m_cols == 16U) {
++		::snprintf(m_buffer1, sizeof(m_buffer1), "%.9s >", source.c_str());
++		::lcdPosition(m_fd, 0, 1);
++		::lcdPrintf(m_fd, "%.*s", m_cols, m_buffer1);
++	} else if (m_rows == 4U && (m_cols == 16U || m_cols == 20U)) {
++		::snprintf(m_buffer1, sizeof(m_buffer1), "%.9s >", source.c_str());
++		::lcdPosition(m_fd, 0, 1);
++		::lcdPrintf(m_fd, "%.*s", m_cols, m_buffer1);
++
++		::snprintf(m_buffer1, sizeof(m_buffer1), "%.9s", dest.c_str());
++		::lcdPosition(m_fd, 0, 2);
++		::lcdPrintf(m_fd, "%.*s", m_cols, m_buffer1);
++	} else if (m_rows == 2 && m_cols == 40U) {
++		::snprintf(m_buffer1, sizeof(m_buffer1), "%.9s > %.9s", source.c_str(), dest.c_str());
++		::lcdPosition(m_fd, 0, 1);
++		::lcdPrintf(m_fd, "%.*s", m_cols, m_buffer1);
++	}
++
++	m_dmr = false;
++	m_rssiCount1 = 0U;
++}
++
++void CHD44780::writeM17RSSIInt(int rssi)
++{
++	if (m_rssiCount1 == 0U && m_rows > 2) {
++		::lcdPosition(m_fd, 0, 3);
++		::lcdPrintf(m_fd, "%3ddBm", rssi);
++	}
++
++	m_rssiCount1++;
++	if (m_rssiCount1 >= M17_RSSI_COUNT)
++		m_rssiCount1 = 0U;
++}
++
++void CHD44780::clearM17Int()
++{
++	clearNXDNInt();
++}
++
+ void CHD44780::writeFMInt(const std::string& state)
+ {
+ 	m_clockDisplayTimer.stop();           // Stop the clock display
+diff --git a/HD44780.h b/HD44780.h
+index 2b18ba1..d6902cb 100644
+--- a/HD44780.h
++++ b/HD44780.h
+@@ -124,6 +124,10 @@ protected:
+ 	virtual void writeNXDNRSSIInt(int rssi) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void writeM17RSSIInt(int rssi) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writeFMInt(const std::string& state) override;
+ 	virtual void clearFMInt() override;
+ 
+diff --git a/LCDproc.cpp b/LCDproc.cpp
+index 4ea3931..35d77ff 100644
+--- a/LCDproc.cpp
++++ b/LCDproc.cpp
+@@ -186,6 +186,7 @@ void CLCDproc::setIdleInt()
+ 		socketPrintf(m_socketfd, "screen_set YSF -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set P25 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set NXDN -priority hidden");
++		socketPrintf(m_socketfd, "screen_set M17 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set FM -priority hidden");
+ 		socketPrintf(m_socketfd, "widget_set Status Status %u %u Idle", m_cols - 3, m_rows);
+ 		socketPrintf(m_socketfd, "output 0");   // Clear all LEDs
+@@ -204,6 +205,7 @@ void CLCDproc::setErrorInt()
+ 		socketPrintf(m_socketfd, "screen_set YSF -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set P25 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set NXDN -priority hidden");
++		socketPrintf(m_socketfd, "screen_set M17 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set FM -priority hidden");
+ 		socketPrintf(m_socketfd, "widget_set Status Status %u %u Error", m_cols - 4, m_rows);
+ 		socketPrintf(m_socketfd, "output 0");   // Clear all LEDs
+@@ -222,6 +224,7 @@ void CLCDproc::setLockoutInt()
+ 		socketPrintf(m_socketfd, "screen_set YSF -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set P25 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set NXDN -priority hidden");
++		socketPrintf(m_socketfd, "screen_set M17 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set FM -priority hidden");
+ 		socketPrintf(m_socketfd, "widget_set Status Status %u %u Lockout", m_cols - 6, m_rows);
+ 		socketPrintf(m_socketfd, "output 0");   // Clear all LEDs
+@@ -242,6 +245,7 @@ void CLCDproc::setQuitInt()
+ 		socketPrintf(m_socketfd, "screen_set YSF -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set P25 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set NXDN -priority hidden");
++		socketPrintf(m_socketfd, "screen_set M17 -priority hidden");
+ 		socketPrintf(m_socketfd, "screen_set FM -priority hidden");
+ 		socketPrintf(m_socketfd, "widget_set Status Status %u %u Stopped", m_cols - 6, m_rows);
+ 		socketPrintf(m_socketfd, "output 0");   // Clear all LEDs
+@@ -480,6 +484,39 @@ void CLCDproc::clearNXDNInt()
+ 	socketPrintf(m_socketfd, "output 16"); // Set LED5 color green
+ }
+ 
++void CLCDproc::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++	m_clockDisplayTimer.stop();           // Stop the clock display
++
++	socketPrintf(m_socketfd, "screen_set M17 -priority foreground");
++	socketPrintf(m_socketfd, "widget_set M17 Mode 1 1 M17");
++
++	if (m_rows == 2U) {
++		socketPrintf(m_socketfd, "widget_set M17 Line2 1 2 15 2 h 3 \"%.9s > %.9s\"", source.c_str(), dest.c_str());
++	} else {
++		socketPrintf(m_socketfd, "widget_set M17 Line2 1 2 15 2 h 3 \"%.9s >\"", source.c_str());
++		socketPrintf(m_socketfd, "widget_set M17 Line3 1 3 15 3 h 3 \"%.9s\"", dest.c_str());
++		socketPrintf(m_socketfd, "output 255"); // Set LED5 color red
++	}
++
++	m_dmr = false;
++}
++
++void CLCDproc::writeM17RSSIInt(int rssi)
++{
++	socketPrintf(m_socketfd, "widget_set M17 Line4 1 4 %u 4 h 3 \"%ddBm\"", m_cols - 1, rssi);
++}
++
++void CLCDproc::clearM17Int()
++{
++	m_clockDisplayTimer.stop();           // Stop the clock display
++
++	socketPrintf(m_socketfd, "widget_set M17 Line2 1 2 15 2 h 3 \"Listening\"");
++	socketPrintf(m_socketfd, "widget_set M17 Line3 1 3 15 3 h 3 \"\"");
++	socketPrintf(m_socketfd, "widget_set M17 Line4 1 4 15 4 h 3 \"\"");
++	socketPrintf(m_socketfd, "output 16"); // Set LED5 color green
++}
++
+ void CLCDproc::writeFMInt(const std::string& status)
+ {
+ 	m_clockDisplayTimer.stop();           // Stop the clock display
+@@ -847,6 +884,16 @@ void CLCDproc::defineScreens()
+ 	socketPrintf(m_socketfd, "widget_set NXDN Line4 4 2 15 2 h 3 \" \"");
+ */
+ 
++	// The M17 Screen
++
++	socketPrintf(m_socketfd, "screen_add M17");
++	socketPrintf(m_socketfd, "screen_set M17 -name M17 -heartbeat on -priority hidden -backlight on");
++
++	socketPrintf(m_socketfd, "widget_add M17 Mode string");
++	socketPrintf(m_socketfd, "widget_add M17 Line2 scroller");
++	socketPrintf(m_socketfd, "widget_add M17 Line3 scroller");
++	socketPrintf(m_socketfd, "widget_add M17 Line4 scroller");
++
+ 	// The FM Screen
+ 
+ 	socketPrintf(m_socketfd, "screen_add FM");
+diff --git a/LCDproc.h b/LCDproc.h
+index 6f5a9c7..328fcc7 100644
+--- a/LCDproc.h
++++ b/LCDproc.h
+@@ -67,6 +67,10 @@ protected:
+ 	virtual void writeNXDNRSSIInt(int rssi) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void writeM17RSSIInt(int rssi) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writeFMInt(const std::string& state) override;
+ 	virtual void writeFMRSSIInt(int rssi) override;
+ 	virtual void clearFMInt() override;
+diff --git a/MMDVM-Display.cpp b/MMDVM-Display.cpp
+index 96d06f6..14d9db4 100644
+--- a/MMDVM-Display.cpp
++++ b/MMDVM-Display.cpp
+@@ -397,6 +397,7 @@ bool CMMDVMDisplay::createDisplay()
+ 		unsigned int sleepWhenIdle  = m_conf.getNextionSleepWhenIdle();
+ 		std::string dmrIdFile       = m_conf.getNextionDMRIdFile();
+ 		std::string nxdnIdFile      = m_conf.getNextionNXDNIdFile();
++		unsigned int userDataMask   = m_conf.getNextionUserDataMask();
+ 
+ 		LogInfo("    Port: %s", port.c_str());
+ 		LogInfo("    Speed: %u", speed);
+@@ -409,6 +410,7 @@ bool CMMDVMDisplay::createDisplay()
+ 		}
+ 		LogInfo("    Idle Brightness: %u", idleBrightness);
+ 		LogInfo("    Temperature in Fahrenheit: %s ", tempInF ? "yes" : "no");
++		LogInfo("    Send User Data Mask: 0x%02X", userDataMask);
+  
+ 		switch (screenLayout) {
+ 		case 0U:
+@@ -442,6 +444,7 @@ bool CMMDVMDisplay::createDisplay()
+ 		// The disk whose free space is shown: the one holding the
+ 		// groups file, or else this program's config
+ 		nextion->setDIY(groupsFile, sleepWhenIdle, groupsFile.empty() ? m_conf.getFile() : groupsFile, dmrIdFile, nxdnIdFile);
++		nextion->setUserDataMask(userDataMask);
+ 		m_display = nextion;
+ 	} else if (type == "LCDproc") {
+ 		std::string address       = m_conf.getLCDprocAddress();
+@@ -645,6 +648,12 @@ void CMMDVMDisplay::readHost(const std::string& text)
+ 			return;
+ 		}
+ 
++		if (j.contains("M17") && j["M17"].is_object()) {
++			LogDebug("Identified as an M17 message");
++			parseM17(j["M17"]);
++			return;
++		}
++
+ 		if (j.contains("POCSAG") && j["POCSAG"].is_object()) {
+ 			LogDebug("Identified as a POCSAG message");
+ 			parsePOCSAG(j["POCSAG"]);
+@@ -682,6 +691,46 @@ void CMMDVMDisplay::readInfo(const std::string& text)
+ 			return;
+ 		}
+ 
++		// WPSD: from wpsd, not MMDVM-Info.
++		if (j.contains("SetupAP") && j["SetupAP"].is_object()) {
++			LogDebug("Identified as a Setup-AP message");
++			const nlohmann::json& ap = j["SetupAP"];
++			m_display->writeSetupAP(ap.value("active", false), ap.value("ssid", std::string()), ap.value("ipv4", std::string()));
++			return;
++		}
++
++		if (j.contains("Device") && j["Device"].is_object()) {
++			LogDebug("Identified as a Device message");
++			m_display->writeDevice(j["Device"].value("id", std::string()));
++			return;
++		}
++
++		if (j.contains("Caller") && j["Caller"].is_object()) {
++			LogDebug("Identified as a Caller message");
++			const nlohmann::json& c = j["Caller"];
++			m_display->writeCaller(c.value("mode", std::string()), c.value("src", std::string()), c.value("name", std::string()),
++					       c.value("city", std::string()), c.value("state", std::string()), c.value("country", std::string()));
++			m_display->writeUserData(c.value("mode", std::string()), c.value("slot", 0U), c.value("src", std::string()),
++						 c.value("callsign", std::string()), c.value("name", std::string()),
++						 c.value("city", std::string()), c.value("state", std::string()), c.value("country", std::string()));
++			return;
++		}
++
++		if (j.contains("Target") && j["Target"].is_object()) {
++			LogDebug("Identified as a Target message");
++			const nlohmann::json& t = j["Target"];
++			m_display->writeTarget(t.value("mode", std::string()), t.value("slot", 0U), t.value("dst", std::string()), t.value("name", std::string()));
++			return;
++		}
++
++		if (j.contains("Notice") && j["Notice"].is_object()) {
++			LogDebug("Identified as a Notice message");
++			const nlohmann::json& n = j["Notice"];
++			m_display->writeNotice(n.value("slot", 0U), n.value("title", std::string()), n.value("action", std::string()),
++					       n.value("result", std::string()), n.value("failed", false), n.value("seconds", 8U));
++			return;
++		}
++
+ 		if (j.contains("Addresses") && j["Addresses"].is_array()) {
+ 			LogDebug("Identified as an Addresses message");
+ 			parseAddresses(j["Addresses"]);
+@@ -755,6 +804,8 @@ void CMMDVMDisplay::parseRSSI(const nlohmann::json& json)
+ 			m_display->writeP25RSSI(value);
+ 		} else if (mode == "NXDN") {
+ 			m_display->writeNXDNRSSI(value);
++		} else if (mode == "M17") {
++			m_display->writeM17RSSI(value);
+ 		} else if (mode == "FM") {
+ 			m_display->writeFMRSSI(value);
+ 		}
+@@ -788,6 +839,8 @@ void CMMDVMDisplay::parseBER(const nlohmann::json& json)
+ 			m_display->writeP25BER(value);
+ 		} else if (mode == "NXDN") {
+ 			m_display->writeNXDNBER(value);
++		} else if (mode == "M17") {
++			m_display->writeM17BER(value);
+ 		}
+ 	}
+ 	catch (std::exception& ex) {
+@@ -982,6 +1035,38 @@ void CMMDVMDisplay::parseNXDN(const nlohmann::json& json)
+ 	}
+ }
+ 
++// M17 (the M17 Project's MMDVM-Host): calls by callsign, padded to nine
++// characters as the LSF carries them.
++void CMMDVMDisplay::parseM17(const nlohmann::json& json)
++{
++	assert(m_display != nullptr);
++
++	try {
++		if (!json.contains("action"))
++			return;
++
++		std::string action = json["action"];
++		if (action == "start" || action == "late_entry") {
++			if (!json.contains("src_callsign") || !json.contains("source"))
++				return;
++
++			std::string src    = json["src_callsign"];
++			std::string dst    = json.value("dst_callsign", std::string());
++			std::string source = json["source"] == "rf" ? "R" : "N";
++
++			src.erase(src.find_last_not_of(' ') + 1U);
++			dst.erase(dst.find_last_not_of(' ') + 1U);
++
++			m_display->writeM17(src, dst, source);
++		} else if (action == "end" || action == "lost") {
++			m_display->clearM17();
++		}
++	}
++	catch (nlohmann::json::exception& ex) {
++		LogError("Error parsing M17 - %s", ex.what());
++	}
++}
++
+ void CMMDVMDisplay::parsePOCSAG(const nlohmann::json& json)
+ {
+ 	assert(m_display != nullptr);
+diff --git a/MMDVM-Display.h b/MMDVM-Display.h
+index be6b0a9..04d3179 100644
+--- a/MMDVM-Display.h
++++ b/MMDVM-Display.h
+@@ -72,6 +72,7 @@ private:
+ 	void parseYSF(const nlohmann::json& json);
+ 	void parseP25(const nlohmann::json& json);
+ 	void parseNXDN(const nlohmann::json& json);
++	void parseM17(const nlohmann::json& json);
+ 	void parsePOCSAG(const nlohmann::json& json);
+ 	void parseFM(const nlohmann::json& json);
+ 
+diff --git a/Nextion.cpp b/Nextion.cpp
+index dadddb7..781a478 100644
+--- a/Nextion.cpp
++++ b/Nextion.cpp
+@@ -25,6 +25,7 @@
+ #include <cstdlib>
+ #include <cassert>
+ #include <cstring>
++#include <cctype>
+ #include <ctime>
+ #include <clocale>
+ #include <fstream>
+@@ -88,6 +89,10 @@ m_callsign(),
+ m_id(0U),
+ m_duplex(false),
+ m_ipAddress(),
++m_setupAP(false),
++m_setupSSID(),
++m_setupIP(),
++m_deviceID(),
+ m_temperature(-1.0F),
+ m_frequency(-1.0F),
+ m_load(-1.0F),
+@@ -115,10 +120,6 @@ m_pending(0U),
+ m_redrawIdle(false),
+ m_waitingTimer(1000U, 0U, 500U),
+ m_page(PAGE_MMDVM),
+-m_fields(),
+-m_heard(),
+-m_inCall(),
+-m_held(false),
+ m_asleep(false),
+ m_sleepWhenIdle(0U),
+ m_sleepTimer(1000U),
+@@ -139,7 +140,29 @@ m_rtcTimer(1000U, 3600U),
+ m_dmrCaller(),
+ m_dmrCallerSet(false),
+ m_nxdnCaller(),
+-m_nxdnCallerSet(false)
++m_nxdnCallerSet(false),
++m_userDataMask(0U),
++m_users(),
++m_targets(),
++m_dmrSrc(),
++m_dmrDst(),
++m_dmrActive(),
++m_callMode(),
++m_callSrc(),
++m_callLine(),
++m_dmrLine(),
++m_pageFields(),
++m_lh(),
++m_lhOpen(),
++m_lhSerial(0U),
++m_inhibit(false),
++m_inhibitTimer(1000U, 600U),
++m_direct(false),
++m_noticeTimer(1000U, 8U),
++m_noticeOn(false),
++m_noticeMode(MODE_IDLE),
++m_noticeSlot(0U),
++m_noticeText()
+ {
+ 	assert(serial != nullptr);
+ 	assert((brightness >= 0U) && (brightness <= 100U));
+@@ -196,6 +219,8 @@ bool CNextion::open()
+ void CNextion::setIdleInt()
+ {
+ 	m_redrawIdle = false;
++	m_dmrActive[0U] = m_dmrActive[1U] = false;
++	m_callMode.clear();
+ 
+ 	// a few bits borrowed from Lieven De Samblanx ON7LDS, NextionDriver
+ 	char command[100U];
+@@ -207,14 +232,17 @@ void CNextion::setIdleInt()
+ 	// start-up text in the clock until it comes, and over a modem the
+ 	// instructions after the first few arrive a few tenths of a second
+ 	// later.
+-	if (m_displayClock)
++	if (m_displayClock && !setupAddressInClock())
+ 		sendClock();
+ 
+-	sendCommand("t1.txt=\"MMDVM IDLE\"");
++	sendIdleStatus();
+ 	sendCommandAction(11U);
+ 
++	// WPSD: while the device's own Wi-Fi network is up, the idle page
++	// says how to reach it, so it stays lit even when the idle brightness
++	// is 0 (dark when idle).
+ 	if (m_brightness > 0U) {
+-		::snprintf(command, sizeof(command), "dim=%u", m_idleBrightness);
++		::snprintf(command, sizeof(command), "dim=%u", m_setupAP ? m_brightness : m_idleBrightness);
+ 		sendCommand(command);
+ 	}
+ 
+@@ -240,12 +268,7 @@ void CNextion::setIdleInt()
+ 
+ 	// The address next: a layout shows its own start-up texts until it
+ 	// has the status and the address.
+-	if (!m_ipAddress.empty())
+-		::snprintf(command, sizeof(command), "t3.txt=\"%s\"", m_ipAddress.c_str());
+-	else
+-		::snprintf(command, sizeof(command), "t3.txt=\"(ip unknown)\"");
+-	sendCommand(command);
+-	sendCommandAction(16U);
++	sendIdleAddress();
+ 
+ 	sendCPU();
+ 
+@@ -310,6 +333,8 @@ void CNextion::setErrorInt()
+ 	sendCommand("t1.txt=\"ERROR\"");
+ 	sendCommandAction(14U);
+ 
++	sendDeviceID();
++
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_ERROR;
+@@ -332,6 +357,8 @@ void CNextion::setLockoutInt()
+ 	sendCommand("t0.txt=\"LOCKOUT\"");
+ 	sendCommandAction(15U);
+ 
++	sendDeviceID();
++
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_LOCKOUT;
+@@ -358,9 +385,11 @@ void CNextion::setQuitInt()
+ 	sendCommand(command);
+ 	sendCommandAction(16U);
+ 
+-	sendCommand("t0.txt=\"MMDVM STOPPED\"");
++	sendCommand("t0.txt=\"Radio stopped\"");
+ 	sendCommandAction(19U);
+ 
++	sendDeviceID();
++
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_QUIT;
+@@ -379,8 +408,10 @@ void CNextion::writeDStarInt(const std::string& my1, const std::string& my2, con
+ 		sendCommand(text);
+ 	}
+ 
+-	::snprintf(text, sizeof(text), "t0.txt=\"%s %.8s/%4.4s\"", type.c_str(), my1.c_str(), my2.c_str());
+-	sendCommand(text);
++	::snprintf(text, sizeof(text), "%s %.8s/%4.4s", type.c_str(), my1.c_str(), my2.c_str());
++	m_callLine = text;
++	lhStart(1U, 0U);
++	sendCallerLine("t0", m_callLine, "D-Star", my1);
+ 	sendCommandAction(42U);
+ 
+ 	::snprintf(text, sizeof(text), "t1.txt=\"%.8s\"", your.c_str());
+@@ -396,6 +427,8 @@ void CNextion::writeDStarInt(const std::string& my1, const std::string& my2, con
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_DSTAR;
++
++	callStarted("D-Star", my1);
+ }
+ 
+ void CNextion::writeDStarRSSIInt(int rssi)
+@@ -425,6 +458,9 @@ void CNextion::writeDStarTextInt(const std::string& text)
+ 
+ void CNextion::clearDStarInt()
+ {
++	lhEnd(1U, 0U);
++	m_callMode.clear();
++
+ 	sendCommand("t0.txt=\"Listening\"");
+ 	sendCommandAction(41U);
+ 	sendCommand("t1.txt=\"\"");
+@@ -436,6 +472,10 @@ void CNextion::clearDStarInt()
+ 
+ void CNextion::writeDMRInt(unsigned int slotNo, const std::string& src, bool group, unsigned int dst, const std::string& type)
+ {
++	// WPSD: a call on the notice's line takes its place.
++	if (m_noticeOn && (m_noticeMode != MODE_DMR || m_noticeSlot == slotNo))
++		endNotice(false);
++
+ 	if (m_mode != MODE_DMR) {
+ 		sendCommand("page DMR");
+ 		sendCommandAction(3U);
+@@ -471,7 +511,9 @@ void CNextion::writeDMRInt(unsigned int slotNo, const std::string& src, bool gro
+ 	}
+ 
+ 	if (slotNo == 1U) {
+-		::snprintf(text, sizeof(text), "t0.txt=\"1 %s %s\"", type.c_str(), src.c_str());
++		::snprintf(text, sizeof(text), "1 %s %s", type.c_str(), src.c_str());
++		m_dmrLine[0U] = text;
++		lhStart(2U, 0U);
+ 
+ 		if (m_screenLayout & LAYOUT_TA_ENABLE) {
+ 			if (m_screenLayout & LAYOUT_TA_COLOUR)
+@@ -480,7 +522,7 @@ void CNextion::writeDMRInt(unsigned int slotNo, const std::string& src, bool gro
+ 				sendCommand("t0.font=4");
+ 		}
+ 
+-		sendCommand(text);
++		sendCallerLine("t0", m_dmrLine[0U], "DMR", src);
+ 
+ 		// Layout 3: the caller's details with them
+ 		if (m_screenLayout & LAYOUT_DIY)
+@@ -494,7 +536,9 @@ void CNextion::writeDMRInt(unsigned int slotNo, const std::string& src, bool gro
+ 		sendTGName(slotNo, group, dst);
+ 		sendCommandAction(65U);
+ 	} else {
+-		::snprintf(text, sizeof(text), "t2.txt=\"2 %s %s\"", type.c_str(), src.c_str());
++		::snprintf(text, sizeof(text), "2 %s %s", type.c_str(), src.c_str());
++		m_dmrLine[1U] = text;
++		lhStart(2U, 1U);
+ 
+ 		if (m_screenLayout & LAYOUT_TA_ENABLE) {
+ 			if (m_screenLayout & LAYOUT_TA_COLOUR)
+@@ -503,7 +547,7 @@ void CNextion::writeDMRInt(unsigned int slotNo, const std::string& src, bool gro
+ 				sendCommand("t2.font=4");
+ 		}
+ 
+-		sendCommand(text);
++		sendCallerLine("t2", m_dmrLine[1U], "DMR", src);
+ 
+ 		if (m_screenLayout & LAYOUT_DIY)
+ 			sendDMRCaller(slotNo);
+@@ -519,6 +563,21 @@ void CNextion::writeDMRInt(unsigned int slotNo, const std::string& src, bool gro
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_DMR;
++
++	// WPSD: who is calling (known already, or blank until wpsd says) and
++	// the talkgroup's name.
++	if (slotNo == 1U || slotNo == 2U) {
++		m_dmrSrc[slotNo - 1U]    = src;
++		m_dmrDst[slotNo - 1U]    = std::to_string(dst);
++		m_dmrActive[slotNo - 1U] = true;
++		if (userDataFor("DMR") && m_screenLayout != 0U) {
++			if (slotNo == 1U)
++				sendUserData(18U, 68U, "DMR", src);
++			else
++				sendUserData(13U, 78U, "DMR", src);
++		}
++		sendTarget(slotNo);
++	}
+ }
+ 
+ void CNextion::writeDMRRSSIInt(unsigned int slotNo, int rssi)
+@@ -600,6 +659,11 @@ void CNextion::clearDMRInt(unsigned int slotNo)
+ 	// The call's end, while its fields still hold it: a layout keeping
+ 	// its own last heard list copies the call then
+ 	sendCommandAction(slotNo == 1U ? 64U : 72U);
++	if (slotNo == 1U || slotNo == 2U)
++		lhEnd(2U, slotNo - 1U);
++
++	if (slotNo == 1U || slotNo == 2U)
++		m_dmrActive[slotNo - 1U] = false;
+ 
+ 	if (slotNo == 1U) {
+ 		sendCommand("t0.txt=\"1 Listening\"");
+@@ -632,6 +696,11 @@ void CNextion::clearDMRInt(unsigned int slotNo)
+ 		sendCommand("t7.txt=\"\"");
+ 		sendCommand("t9.txt=\"\"");
+ 	}
++
++	// WPSD: a notice about this slot stays its time (a dropped call ends
++	// just after it is shown).
++	if (m_noticeOn && m_noticeMode == MODE_DMR && m_noticeSlot == slotNo)
++		sendNotice();
+ }
+ 
+ void CNextion::writeFusionInt(const std::string& source, const std::string& dest, unsigned char dgid, const std::string& type, const std::string& origin)
+@@ -647,8 +716,10 @@ void CNextion::writeFusionInt(const std::string& source, const std::string& dest
+ 		sendCommand(text);
+ 	}
+ 
+-	::snprintf(text, sizeof(text), "t0.txt=\"%s %.10s\"", type.c_str(), source.c_str());
+-	sendCommand(text);
++	::snprintf(text, sizeof(text), "%s %.10s", type.c_str(), source.c_str());
++	m_callLine = text;
++	lhStart(3U, 0U);
++	sendCallerLine("t0", m_callLine, "YSF", source);
+ 	sendCommandAction(82U);
+ 
+ 	::snprintf(text, sizeof(text), "t1.txt=\"DG-ID %u\"", dgid);
+@@ -664,6 +735,8 @@ void CNextion::writeFusionInt(const std::string& source, const std::string& dest
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_YSF;
++
++	callStarted("YSF", source);
+ }
+ 
+ void CNextion::writeFusionRSSIInt(int rssi)
+@@ -684,6 +757,9 @@ void CNextion::writeFusionBERInt(float ber)
+ 
+ void CNextion::clearFusionInt()
+ {
++	lhEnd(3U, 0U);
++	m_callMode.clear();
++
+ 	sendCommand("t0.txt=\"Listening\"");
+ 	sendCommandAction(81U);
+ 	sendCommand("t1.txt=\"\"");
+@@ -705,8 +781,10 @@ void CNextion::writeP25Int(const std::string& source, bool group, unsigned int d
+ 		sendCommand(text);
+ 	}
+ 
+-	::snprintf(text, sizeof(text), "t0.txt=\"%s %.10s\"", type.c_str(), source.c_str());
+-	sendCommand(text);
++	::snprintf(text, sizeof(text), "%s %.10s", type.c_str(), source.c_str());
++	m_callLine = text;
++	lhStart(4U, 0U);
++	sendCallerLine("t0", m_callLine, "P25", source);
+ 	sendCommandAction(102U);
+ 
+ 	::snprintf(text, sizeof(text), "t1.txt=\"%s%u\"", group ? "TG" : "", dest);
+@@ -716,6 +794,8 @@ void CNextion::writeP25Int(const std::string& source, bool group, unsigned int d
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_P25;
++
++	callStarted("P25", source);
+ }
+ 
+ void CNextion::writeP25RSSIInt(int rssi)
+@@ -736,6 +816,9 @@ void CNextion::writeP25BERInt(float ber)
+ 
+ void CNextion::clearP25Int()
+ {
++	lhEnd(4U, 0U);
++	m_callMode.clear();
++
+ 	sendCommand("t0.txt=\"Listening\"");
+ 	sendCommandAction(101U);
+ 	sendCommand("t1.txt=\"\"");
+@@ -756,8 +839,10 @@ void CNextion::writeNXDNInt(const std::string& source, bool group, unsigned int
+ 		sendCommand(text);
+ 	}
+ 
+-	::snprintf(text, sizeof(text), "t0.txt=\"%s %.10s\"", type.c_str(), source.c_str());
+-	sendCommand(text);
++	::snprintf(text, sizeof(text), "%s %.10s", type.c_str(), source.c_str());
++	m_callLine = text;
++	lhStart(5U, 0U);
++	sendCallerLine("t0", m_callLine, "NXDN", source);
+ 	sendNXDNCaller();
+ 	sendCommandAction(122U);
+ 
+@@ -768,6 +853,8 @@ void CNextion::writeNXDNInt(const std::string& source, bool group, unsigned int
+ 	m_clockDisplayTimer.stop();
+ 
+ 	m_mode = MODE_NXDN;
++
++	callStarted("NXDN", source);
+ }
+ 
+ void CNextion::writeNXDNRSSIInt(int rssi)
+@@ -788,6 +875,9 @@ void CNextion::writeNXDNBERInt(float ber)
+ 
+ void CNextion::clearNXDNInt()
+ {
++	lhEnd(5U, 0U);
++	m_callMode.clear();
++
+ 	sendCommand("t0.txt=\"Listening\"");
+ 	sendCommandAction(121U);
+ 	sendCommand("t1.txt=\"\"");
+@@ -795,11 +885,70 @@ void CNextion::clearNXDNInt()
+ 	sendCommand("t3.txt=\"\"");
+ }
+ 
++void CNextion::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++	if (m_mode != MODE_M17) {
++		sendCommand("page M17");
++		sendCommandAction(8U);
++	}
++
++	char text[30U];
++	if (m_brightness > 0) {
++		::snprintf(text, sizeof(text), "dim=%u", m_brightness);
++		sendCommand(text);
++	}
++
++	::snprintf(text, sizeof(text), "%s %.10s", type.c_str(), source.c_str());
++	m_callLine = text;
++	lhStart(7U, 0U);
++	sendCallerLine("t0", m_callLine, "M17", source);
++	sendCommandAction(142U);
++
++	::snprintf(text, sizeof(text), "t1.txt=\"%.10s\"", dest.c_str());
++	sendCommand(text);
++	sendCommandAction(143U);
++
++	m_clockDisplayTimer.stop();
++
++	m_mode = MODE_M17;
++
++	callStarted("M17", source);
++}
++
++void CNextion::writeM17RSSIInt(int rssi)
++{
++	char text[25U];
++	::snprintf(text, sizeof(text), "t2.txt=\"%ddBm\"", rssi);
++	sendCommand(text);
++	sendCommandAction(144U);
++}
++
++void CNextion::writeM17BERInt(float ber)
++{
++	char text[25U];
++	::snprintf(text, sizeof(text), "t3.txt=\"%.1f%%\"", ber);
++	sendCommand(text);
++	sendCommandAction(145U);
++}
++
++void CNextion::clearM17Int()
++{
++	lhEnd(7U, 0U);
++	m_callMode.clear();
++
++	sendCommand("t0.txt=\"Listening\"");
++	sendCommandAction(141U);
++	sendCommand("t1.txt=\"\"");
++	sendCommand("t2.txt=\"\"");
++	sendCommand("t3.txt=\"\"");
++}
++
+ void CNextion::writeFMInt(const std::string& status)
+ {
+ 	if (m_mode != MODE_FM) {
+ 		sendCommand("page FM");
+ 		sendCommandAction(9U);
++		lhStart(8U, 0U);
+ 	}
+ 
+ 	char text[100U];
+@@ -827,6 +976,7 @@ void CNextion::writeFMRSSIInt(int rssi)
+ 
+ void CNextion::clearFMInt()
+ {
++	lhEnd(8U, 0U);
+ 	sendCommand("t0.txt=\"Listening\"");
+ 	sendCommandAction(149U);
+ 	sendCommand("t2.txt=\"\"");
+@@ -845,6 +995,7 @@ void CNextion::writePOCSAGInt(uint32_t ric, const std::string& message)
+ 		sendCommand(text);
+ 	}
+ 
++	lhStart(6U, 0U);
+ 	::snprintf(text, sizeof(text), "t0.txt=\"RIC: %u\"", ric);
+ 	sendCommand(text);
+ 	sendCommandAction(132U);
+@@ -860,6 +1011,7 @@ void CNextion::writePOCSAGInt(uint32_t ric, const std::string& message)
+ 
+ void CNextion::clearPOCSAGInt()
+ {
++	lhEnd(6U, 0U);
+ 	sendCommand("t0.txt=\"Waiting\"");
+ 	sendCommandAction(134U);
+ 	sendCommand("t1.txt=\"\"");
+@@ -876,8 +1028,10 @@ void CNextion::writeCWInt()
+ 
+ void CNextion::clearCWInt()
+ {
+-	sendCommand("t1.txt=\"MMDVM IDLE\"");
++	sendIdleStatus();
+ 	sendCommandAction(11U);
++
++	m_mode = MODE_IDLE;
+ }
+ 
+ void CNextion::writeGeneralInt(const std::string& callsign, unsigned int id, bool duplex)
+@@ -993,7 +1147,7 @@ void CNextion::clockInt(unsigned int ms)
+ 		m_sleepTimer.clock(ms);
+ 		if (m_sleepTimer.isRunning() && m_sleepTimer.hasExpired()) {
+ 			m_sleepTimer.stop();
+-			if (!m_asleep && !m_held && (m_mode == MODE_IDLE)) {
++			if (!m_asleep && !m_inhibit && (m_mode == MODE_IDLE)) {
+ 				LogDebug("Nextion going to sleep");
+ 				queueCommand("thup=1");
+ 				queueCommand("sleep=1");
+@@ -1018,7 +1172,7 @@ void CNextion::clockInt(unsigned int ms)
+ 
+ 	// Update the clock display in IDLE mode every 400ms
+ 	m_clockDisplayTimer.clock(ms);
+-	if (m_displayClock && (m_mode == MODE_IDLE || m_mode == MODE_CW) && m_clockDisplayTimer.isRunning() && m_clockDisplayTimer.hasExpired()) {
++	if (m_displayClock && (m_mode == MODE_IDLE || m_mode == MODE_CW) && !setupAddressInClock() && m_clockDisplayTimer.isRunning() && m_clockDisplayTimer.hasExpired()) {
+ 		// Skip clock update if the output buffer is more than half full.
+ 		// Over MQTT the drain rate is much slower than direct serial, so
+ 		// piling on timer commands can cause buffer overflow.
+@@ -1028,6 +1182,18 @@ void CNextion::clockInt(unsigned int ms)
+ 		m_clockDisplayTimer.start(); // restart the clock display timer
+ 	}
+ 
++	// WPSD: a screen that held updates and never let go gets them back.
++	m_inhibitTimer.clock(ms);
++	if (m_inhibit && m_inhibitTimer.isRunning() && m_inhibitTimer.hasExpired()) {
++		LogMessage("Nextion: updates held for 10 minutes, resuming");
++		resume();
++	}
++
++	// WPSD: a notice's time is up: the line as it would be.
++	m_noticeTimer.clock(ms);
++	if (m_noticeOn && m_noticeTimer.isRunning() && m_noticeTimer.hasExpired())
++		endNotice(true);
++
+ 	// Settings that came together are drawn together.
+ 	if (m_redrawIdle) {
+ 		m_redrawIdle = false;
+@@ -1157,7 +1323,7 @@ void CNextion::processReply(const unsigned char* data, unsigned int length)
+ 				m_asleep = false;
+ 				if (m_screenLayout & LAYOUT_DIY) {
+ 					// What it missed asleep
+-					sendScreenData(m_page);
++					sendPage(m_page);
+ 					idleTouched();
+ 				}
+ 				return;
+@@ -1238,7 +1404,9 @@ void CNextion::writeCommandInt(const std::string& command)
+ 		return;
+ 	}
+ 
++	m_direct = true;
+ 	sendCommand(command);
++	m_direct = false;
+ }
+ 
+ void CNextion::close()
+@@ -1252,6 +1420,168 @@ void CNextion::close()
+ 	}
+ }
+ 
++void CNextion::setUserDataMask(unsigned int mask)
++{
++	m_userDataMask = mask;
++}
++
++// WPSD: whether a mode's page gets the caller's name (after the callsign,
++// on every layout) and details (in their own fields, on ON7LDS's layouts).
++bool CNextion::userDataFor(const std::string& mode) const
++{
++	unsigned int bit = 0U;
++	if (mode == "D-Star")
++		bit = 0x01U;
++	else if (mode == "DMR")
++		bit = 0x02U;
++	else if (mode == "YSF")
++		bit = 0x04U;
++	else if (mode == "P25")
++		bit = 0x08U;
++	else if (mode == "NXDN")
++		bit = 0x10U;
++	else if (mode == "M17")
++		bit = 0x40U;
++
++	return (m_userDataMask & bit) != 0U;
++}
++
++// A call on a page other than DMR's: its caller's details, in t18-t22.
++void CNextion::callStarted(const std::string& mode, const std::string& src)
++{
++	m_callMode = mode;
++	m_callSrc  = src;
++
++	if (userDataFor(mode) && m_screenLayout != 0U)
++		sendUserData(18U, 68U, mode, src);
++}
++
++// Callsign, name, city, state and country in five fields from `first`,
++// then the status code that tells the screen they are there. A caller
++// wpsd has not (yet) told us about is shown by what MMDVM-Host sent.
++void CNextion::sendUserData(unsigned int first, unsigned int status, const std::string& mode, const std::string& src)
++{
++	std::string fields[5U];
++	auto it = m_users.find(mode + "/" + baseCall(src));
++	if (it != m_users.end()) {
++		const UserData& u = it->second;
++		fields[0U] = u.callsign.empty() ? baseCall(src) : u.callsign;
++		fields[1U] = u.name;
++		fields[2U] = u.city;
++		fields[3U] = u.state;
++		fields[4U] = u.country;
++	} else {
++		fields[0U] = baseCall(src);
++	}
++
++	for (unsigned int i = 0U; i < 5U; i++)
++		sendCommand("t" + std::to_string(first + i) + ".txt=\"" + quoted(fields[i]) + "\"");
++
++	sendCommand("MMDVM.status.val=" + std::to_string(status));
++	sendCommand("click S0,1");
++}
++
++// The caller line as MMDVM-Host gave it, with the caller's name after the
++// callsign once known. A short field cuts the name off, never the callsign.
++void CNextion::sendCallerLine(const std::string& field, const std::string& line, const std::string& mode, const std::string& src)
++{
++	std::string text = line;
++	if (userDataFor(mode)) {
++		auto it = m_users.find(mode + "/" + baseCall(src));
++		if (it != m_users.end() && !it->second.name.empty()) {
++			text.erase(text.find_last_not_of(' ') + 1U);
++			text += " " + it->second.name;
++		}
++	}
++
++	sendCommand(field + ".txt=\"" + quoted(text) + "\"");
++}
++
++// A DMR slot's talkgroup name: t10 for slot 1, t11 for slot 2.
++void CNextion::sendTarget(unsigned int slotNo)
++{
++	if (m_screenLayout == 0U)
++		return;
++
++	std::string name;
++	auto it = m_targets.find(m_dmrDst[slotNo - 1U]);
++	if (it != m_targets.end())
++		name = it->second;
++
++	sendCommand(std::string(slotNo == 1U ? "t10" : "t11") + ".txt=\"" + quoted(name) + "\"");
++}
++
++void CNextion::writeUserDataInt(const std::string& mode, unsigned int slot, const std::string& src, const std::string& callsign, const std::string& name, const std::string& city, const std::string& state, const std::string& country)
++{
++	if (mode.empty() || src.empty())
++		return;
++
++	if (m_users.size() >= 32U)
++		m_users.clear();
++	m_users[mode + "/" + baseCall(src)] = UserData{callsign, name, city, state, country};
++
++	if (!userDataFor(mode))
++		return;
++
++	// The call it is about, if it is still on the screen.
++	if (mode == "DMR") {
++		if (m_mode != MODE_DMR)
++			return;
++		for (unsigned int s = 1U; s <= 2U; s++) {
++			if ((slot != 0U && slot != s) || !m_dmrActive[s - 1U] || baseCall(m_dmrSrc[s - 1U]) != baseCall(src))
++				continue;
++			sendCallerLine(s == 1U ? "t0" : "t2", m_dmrLine[s - 1U], mode, src);
++			if (m_screenLayout == 0U)
++				continue;
++			if (s == 1U)
++				sendUserData(18U, 68U, mode, src);
++			else
++				sendUserData(13U, 78U, mode, src);
++		}
++	} else if (m_callMode == mode && baseCall(m_callSrc) == baseCall(src)) {
++		sendCallerLine("t0", m_callLine, mode, src);
++		if (m_screenLayout != 0U)
++			sendUserData(18U, 68U, mode, src);
++	}
++}
++
++void CNextion::writeTargetInt(const std::string& mode, unsigned int slot, const std::string& dst, const std::string& name)
++{
++	if (mode != "DMR" || dst.empty())
++		return;
++
++	if (m_targets.size() >= 64U)
++		m_targets.clear();
++	m_targets[dst] = name;
++
++	if (m_mode != MODE_DMR)
++		return;
++	for (unsigned int s = 1U; s <= 2U; s++) {
++		if ((slot == 0U || slot == s) && m_dmrActive[s - 1U] && m_dmrDst[s - 1U] == dst)
++			sendTarget(s);
++	}
++}
++
++// A callsign without its suffix or padding ("W0CHP-1", "W0CHP/P", "W0CHP   ").
++std::string CNextion::baseCall(const std::string& src)
++{
++	std::string call = src.substr(0U, src.find_first_of(" -/"));
++	for (char& c : call)
++		c = (char)::toupper((unsigned char)c);
++	return call;
++}
++
++// Text for a Nextion string: no double quotes (they would end it).
++std::string CNextion::quoted(const std::string& text)
++{
++	std::string out = text;
++	for (char& c : out) {
++		if (c == '"')
++			c = '\'';
++	}
++	return out;
++}
++
+ void CNextion::sendCommandAction(unsigned int status)
+ {
+ 	if (!(m_screenLayout & LAYOUT_DIY))
+@@ -1296,13 +1626,12 @@ void CNextion::redrawIdle()
+ 
+ void CNextion::sendCommand(const std::string& command)
+ {
+-	if (m_screenLayout & LAYOUT_DIY) {
+-		track(command);
++	// WPSD: kept for the screen's own requests, every layout's
++	remember(command);
+ 
+-		// On its own pages, or asleep: kept for when it asks for them
+-		if (m_held || m_asleep)
+-			return;
+-	}
++	// On its own pages, or asleep: kept for when it asks for them
++	if (!m_direct && (m_inhibit || ((m_screenLayout & LAYOUT_DIY) && m_asleep)))
++		return;
+ 
+ 	queueCommand(command);
+ }
+@@ -1354,77 +1683,6 @@ void CNextion::setDIY(const std::string& groupsFile, unsigned int sleepWhenIdle,
+ 		m_nxdnIds = new CIdLookup(nxdnIdFile);
+ }
+ 
+-void CNextion::track(const std::string& command)
+-{
+-	if (command.compare(0U, 5U, "page ") == 0) {
+-		const std::string name = command.substr(5U);
+-		for (unsigned int i = 0U; i < NEXTION_PAGES; i++) {
+-			if (name == PAGE_NAMES[i]) {
+-				m_page = i;
+-				// The screen shows a page as designed until told more
+-				m_fields[i].clear();
+-				break;
+-			}
+-		}
+-
+-		// A call wakes the screen; it sleeps only when idle
+-		if (m_page != PAGE_MMDVM) {
+-			m_sleepTimer.stop();
+-			wake();
+-		}
+-		return;
+-	}
+-
+-	static const std::string STATUS = "MMDVM.status.val=";
+-	if (command.compare(0U, STATUS.size(), STATUS) == 0) {
+-		callStatus((unsigned int)::atoi(command.c_str() + STATUS.size()));
+-		return;
+-	}
+-
+-	// A text field: t<n>.txt=...
+-	std::string::size_type eq = command.find(".txt=");
+-	if ((eq != std::string::npos) && (eq > 1U) && (command[0U] == 't') &&
+-	    (command.find_first_not_of("0123456789", 1U) == eq)) {
+-		const std::string field = command.substr(0U, eq + 4U);
+-		m_fields[m_page][field] = command;
+-		if (m_inCall[m_page] && !m_heard[m_page].empty())
+-			m_heard[m_page].front()[field] = command;
+-	}
+-}
+-
+-void CNextion::callStatus(unsigned int status)
+-{
+-	switch (status) {
+-	// A call starts: kept as the page shows it, and as it goes on
+-	case 42U:	// D-Star
+-	case 62U:	// DMR slot 1
+-	case 70U:	// DMR slot 2
+-	case 82U:	// YSF
+-	case 102U:	// P25
+-	case 122U:	// NXDN
+-	case 132U:	// POCSAG
+-		m_heard[m_page].push_front(m_fields[m_page]);
+-		if (m_heard[m_page].size() > LAST_HEARD)
+-			m_heard[m_page].pop_back();
+-		m_inCall[m_page] = true;
+-		break;
+-	// The call's end, or listening again
+-	case 64U:
+-	case 72U:
+-	case 41U:
+-	case 61U:
+-	case 69U:
+-	case 81U:
+-	case 101U:
+-	case 121U:
+-	case 134U:
+-		m_inCall[m_page] = false;
+-		break;
+-	default:
+-		break;
+-	}
+-}
+-
+ void CNextion::screenCommand(const unsigned char* data, unsigned int length)
+ {
+ 	assert(data != nullptr);
+@@ -1432,48 +1690,52 @@ void CNextion::screenCommand(const unsigned char* data, unsigned int length)
+ 
+ 	LogMessage("Nextion command 0x%02X", data[1U]);
+ 
+-	if (m_screenLayout & LAYOUT_DIY) {
++	if (m_screenLayout & LAYOUT_DIY)
+ 		idleTouched();
+ 
+-		// The screen sends 0xFE for 0
+-		switch (data[1U]) {
+-		case 0xFEU:	// A page's fields again
+-			if (length == 3U) {
+-				sendScreenData((data[2U] == 0xFEU) ? 0U : data[2U]);
+-				return;
+-			}
+-			break;
+-		case 0xFDU:	// A page's last heard list, so many lines
+-			if (length == 4U) {
+-				sendLastHeard((data[2U] == 0xFEU) ? 0U : data[2U], data[3U]);
+-				return;
+-			}
+-			break;
+-		case 0xFCU:
+-			if (length == 3U) {
+-				if (data[2U] == 2U) {
+-					sendModel();
+-				} else if ((data[2U] == 0U) || (data[2U] == 0xFEU)) {
+-					// Back from its own pages: a call that came
+-					// meanwhile is shown as it is now
+-					bool held = m_held;
+-					m_held = false;
+-					LogDebug("Nextion updates resumed");
+-					if (held && (m_page != PAGE_MMDVM)) {
+-						queueCommand(std::string("page ") + PAGE_NAMES[m_page]);
+-						sendScreenData(m_page);
+-					}
+-				} else {
+-					// On its own pages: no updates until it is back
+-					m_held = true;
+-					LogDebug("Nextion updates held");
+-				}
+-				return;
++	// WPSD: the commands about the screen's own pages are answered here,
++	// on every layout, as NextionDriver answered them; it sent a 0 as 0xFE.
++	unsigned int param = (length >= 3U) ? data[2U] : 0U;
++	if (param == 0xFEU)
++		param = 0U;
++
++	switch (data[1U]) {
++	case 0xFEU:	// A page's fields again
++		if ((length >= 3U) && (param < NEXTION_PAGES)) {
++			sendPage(param);
++			return;
++		}
++		break;
++	case 0xFDU:	// A page's last heard list, so many lines
++		if ((length >= 4U) && (param < NEXTION_PAGES)) {
++			sendLastHeard(param, data[3U]);
++			return;
++		}
++		break;
++	case 0xFCU:
++		if (length >= 3U) {
++			if (param == 2U) {
++				sendModel();
++			} else if (param == 1U) {
++				// On its own pages: no updates until it is back
++				m_inhibit = true;
++				m_inhibitTimer.start();
++				LogDebug("Nextion updates held");
++			} else if (param == 0U) {
++				LogDebug("Nextion updates resumed");
++				resume();
+ 			}
+-			break;
+-		default:
+-			break;
++
++			// Done: the layout's status 25 script runs on the click
++			m_direct = true;
++			sendCommand("MMDVM.status.val=25");
++			sendCommand("click S0,1");
++			m_direct = false;
++			return;
+ 		}
++		break;
++	default:
++		break;
+ 	}
+ 
+ 	// Anything else is passed on as it came, without the 0x2A, for another
+@@ -1482,45 +1744,6 @@ void CNextion::screenCommand(const unsigned char* data, unsigned int length)
+ 		m_mqtt->publish("nextion-out", data + 1U, length - 1U);
+ }
+ 
+-void CNextion::sendScreenData(unsigned int page)
+-{
+-	if (page >= NEXTION_PAGES) {
+-		LogWarning("Nextion asked for page %u, which does not exist", page);
+-		return;
+-	}
+-
+-	for (const auto& it : m_fields[page])
+-		queueCommand(it.second);
+-
+-	if (page == PAGE_MMDVM)
+-		sendModes(true);
+-}
+-
+-void CNextion::sendLastHeard(unsigned int page, unsigned int count)
+-{
+-	if (page >= NEXTION_PAGES) {
+-		LogWarning("Nextion asked for the last heard of page %u, which does not exist", page);
+-		return;
+-	}
+-
+-	// Line n's field t<f> is LH<n>t<f>, the newest call first
+-	unsigned int n = 0U;
+-	for (const auto& call : m_heard[page]) {
+-		if (n >= count)
+-			break;
+-
+-		char prefix[16U];
+-		::snprintf(prefix, sizeof(prefix), "LH%u", n);
+-		for (const auto& it : call) {
+-			// Empty fields are left out
+-			if (it.second.compare(it.second.size() - 2U, 2U, "\"\"") != 0)
+-				queueCommand(prefix + it.second);
+-		}
+-
+-		n++;
+-	}
+-}
+-
+ void CNextion::sendModel()
+ {
+ 	if (m_model.empty()) {
+@@ -1803,6 +2026,11 @@ void CNextion::sendDMRCaller(unsigned int slotNo)
+ 		return;
+ 	m_dmrCallerSet = false;
+ 
++	// WPSD: when WPSD sends the caller's details (sendUserData), they go
++	// in these same fields; these from the DMR ID file would only flicker.
++	if (userDataFor("DMR"))
++		return;
++
+ 	const unsigned int first = (slotNo == 1U) ? 18U : 13U;
+ 	const std::string values[] = {m_dmrCaller.callsign, m_dmrCaller.name, m_dmrCaller.city, m_dmrCaller.state, m_dmrCaller.country};
+ 
+@@ -1875,3 +2103,294 @@ void CNextion::idleTouched()
+ 	if ((m_screenLayout & LAYOUT_DIY) && (m_sleepWhenIdle > 0U) && (m_mode == MODE_IDLE) && !m_asleep)
+ 		m_sleepTimer.start(m_sleepWhenIdle);
+ }
++
++// WPSD: the idle page's status line (t1): the device's own Wi-Fi network
++// while it is up (setup or recovery), else the device's ID.
++void CNextion::sendIdleStatus()
++{
++	char command[100U];
++
++	if (m_setupAP)
++		::snprintf(command, sizeof(command), "t1.txt=\"Wi-Fi: %.32s\"", m_setupSSID.c_str());
++	else if (!m_deviceID.empty())
++		::snprintf(command, sizeof(command), "t1.txt=\"ID %.6s\"", m_deviceID.c_str());
++	else
++		::snprintf(command, sizeof(command), "t1.txt=\"MMDVM IDLE\"");
++	sendCommand(command);
++}
++
++// WPSD: the idle page's IP address field (t3): the setup network's address
++// while it is up, else the device's. G4KLX's layout has no t3, so there
++// the setup address takes the clock's place (t2).
++void CNextion::sendIdleAddress()
++{
++	char command[100U];
++
++	if (m_setupAP && !m_setupIP.empty())
++		::snprintf(command, sizeof(command), "t3.txt=\"%.40s\"", m_setupIP.c_str());
++	else if (!m_ipAddress.empty())
++		::snprintf(command, sizeof(command), "t3.txt=\"%.40s\"", m_ipAddress.c_str());
++	else
++		::snprintf(command, sizeof(command), "t3.txt=\"(ip unknown)\"");
++	sendCommand(command);
++	sendCommandAction(16U);
++
++	if (setupAddressInClock()) {
++		::snprintf(command, sizeof(command), "t2.txt=\"%.40s\"", m_setupIP.c_str());
++		sendCommand(command);
++	}
++}
++
++bool CNextion::setupAddressInClock() const
++{
++	return m_setupAP && !m_setupIP.empty() && m_screenLayout == 0U;
++}
++
++// WPSD: the device's ID where the clock goes (t2), on pages where the
++// clock has stopped: radio stopped, error and lockout.
++void CNextion::sendDeviceID()
++{
++	if (m_deviceID.empty())
++		return;
++
++	char command[30U];
++	::snprintf(command, sizeof(command), "t2.txt=\"ID %.6s\"", m_deviceID.c_str());
++	sendCommand(command);
++}
++
++// WPSD: the device's ID, from wpsd with the addresses.
++void CNextion::writeDeviceInt(const std::string& id)
++{
++	if (id == m_deviceID)
++		return;
++
++	m_deviceID = id;
++
++	redrawIdle();
++}
++
++// WPSD: the device's own Wi-Fi network, from wpsd. Shown on the idle
++// page while it is up. A double quote would end the Nextion's text.
++void CNextion::writeSetupAPInt(bool active, const std::string& ssid, const std::string& ipV4)
++{
++	std::string name = ssid;
++	for (char& c : name) {
++		if (c == '"')
++			c = '\'';
++	}
++
++	bool changed = (active != m_setupAP) || (name != m_setupSSID) || (ipV4 != m_setupIP);
++
++	m_setupAP   = active;
++	m_setupSSID = name;
++	m_setupIP   = ipV4;
++
++	if (changed)
++		redrawIdle();
++}
++
++int CNextion::pageNumber(const std::string& name)
++{
++	for (unsigned int i = 0U; i < NEXTION_PAGES; i++) {
++		if (name == PAGE_NAMES[i])
++			return int(i);
++	}
++	return -1;
++}
++
++// The DMR page's fields of slot 2; the others are slot 1's.
++unsigned int CNextion::dmrLane(unsigned int field)
++{
++	switch (field) {
++		case 2U: case 3U: case 5U: case 7U: case 9U: case 11U:
++		case 13U: case 14U: case 15U: case 16U: case 17U:
++			return 1U;
++		default:
++			return 0U;
++	}
++}
++
++// A call starting on a page: a new last heard entry, which the call's
++// fields are written to until it ends (lane: DMR's slot, else 0).
++void CNextion::lhStart(unsigned int page, unsigned int lane)
++{
++	LHEntry e;
++	e.serial = ++m_lhSerial;
++	if (e.serial == 0U)
++		e.serial = ++m_lhSerial;
++	e.fields.resize(PAGE_FIELDS);
++	m_lh[page].push_front(e);
++	while (m_lh[page].size() > LH_ENTRIES)
++		m_lh[page].pop_back();
++	m_lhOpen[page][lane] = e.serial;
++}
++
++void CNextion::lhEnd(unsigned int page, unsigned int lane)
++{
++	m_lhOpen[page][lane] = 0U;
++}
++
++// Keeps what an instruction tells the screen: the page it shows (a new
++// page starts with its fields as designed), and each text field t0-t39.
++void CNextion::remember(const std::string& command)
++{
++	if (command.compare(0U, 5U, "page ") == 0) {
++		int p = pageNumber(command.substr(5U));
++		if (p >= 0) {
++			if ((unsigned int)p != m_page) {
++				lhEnd(m_page, 0U);
++				lhEnd(m_page, 1U);
++				m_page = (unsigned int)p;
++			}
++			// The screen shows a page as designed until told more
++			for (unsigned int f = 0U; f < PAGE_FIELDS; f++)
++				m_pageFields[m_page][f].clear();
++		}
++
++		// A call wakes the screen; it sleeps only when idle
++		if ((m_screenLayout & LAYOUT_DIY) && (m_page != PAGE_MMDVM)) {
++			m_sleepTimer.stop();
++			wake();
++		}
++		return;
++	}
++
++	if ((command.size() < 7U) || (command[0U] != 't'))
++		return;
++	std::string::size_type dot = command.find('.');
++	if ((dot == std::string::npos) || (dot < 2U) || (dot > 3U) || (command.compare(dot, 5U, ".txt=") != 0))
++		return;
++	unsigned int field = 0U;
++	for (std::string::size_type i = 1U; i < dot; i++) {
++		if (!::isdigit((unsigned char)command[i]))
++			return;
++		field = field * 10U + (command[i] - '0');
++	}
++	if (field >= PAGE_FIELDS)
++		return;
++
++	std::string value = command.substr(dot + 1U);
++	m_pageFields[m_page][field] = value;
++
++	unsigned int lane = (m_page == 2U) ? dmrLane(field) : 0U;
++	unsigned int open = m_lhOpen[m_page][lane];
++	if (open == 0U)
++		return;
++	for (LHEntry& e : m_lh[m_page]) {
++		if (e.serial == open) {
++			e.fields[field] = value;
++			break;
++		}
++	}
++}
++
++// 2A FE <page>: the page's text fields again, as last sent.
++void CNextion::sendPageFields(unsigned int page)
++{
++	m_direct = true;
++	for (unsigned int f = 0U; f < PAGE_FIELDS; f++) {
++		if (!m_pageFields[page][f].empty())
++			sendCommand("t" + std::to_string(f) + "." + m_pageFields[page][f]);
++	}
++	m_direct = false;
++}
++
++// A page's fields again, and on layout 3 the idle page's lights, for the
++// screen's 2A FE and when it wakes.
++void CNextion::sendPage(unsigned int page)
++{
++	sendPageFields(page);
++
++	if ((m_screenLayout & LAYOUT_DIY) && (page == PAGE_MMDVM))
++		sendModes(true);
++}
++
++// 2A FD <page> <n>: the page's last n calls, newest first, as LH<i>t<f>
++// (NextionDriver's names), every page's.
++void CNextion::sendLastHeard(unsigned int page, unsigned int count)
++{
++	if (count > LH_ENTRIES)
++		count = LH_ENTRIES;
++
++	m_direct = true;
++	unsigned int i = 0U;
++	for (const LHEntry& e : m_lh[page]) {
++		if (i >= count)
++			break;
++		for (unsigned int f = 0U; f < PAGE_FIELDS; f++) {
++			const std::string& v = e.fields[f];
++			if (!v.empty() && (v != "txt=\"\""))
++				sendCommand("LH" + std::to_string(i) + "t" + std::to_string(f) + "." + v);
++		}
++		i++;
++	}
++	m_direct = false;
++}
++
++// 2A FC 0: updates again, the screen brought up to date (NextionDriver
++// left it as it was until the next change).
++void CNextion::resume()
++{
++	m_inhibit = false;
++	m_inhibitTimer.stop();
++
++	if (m_mode == MODE_IDLE) {
++		setIdleInt();
++		return;
++	}
++
++	sendCommand(std::string("page ") + PAGE_NAMES[m_page]);
++	if (m_brightness > 0U)
++		sendCommand("dim=" + std::to_string(m_brightness));
++	sendPageFields(m_page);
++}
++
++// WPSD: a short message from wpsd (an RF Remote command's result) for a
++// few seconds: on the DMR page, on the line of the slot it is about
++// while that slot is quiet; on the idle page, on its status line.
++void CNextion::writeNoticeInt(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs)
++{
++	std::string text = failed ? action + " FAILED" : (result.empty() ? action : result);
++	for (char& c : text) {
++		if (c == '"')
++			c = '\'';
++	}
++
++	if (m_mode == MODE_DMR) {
++		if ((slot != 1U && slot != 2U) || m_dmrActive[slot - 1U])
++			return;
++	} else if (m_mode != MODE_IDLE) {
++		return;
++	}
++
++	m_noticeOn   = true;
++	m_noticeMode = m_mode;
++	m_noticeSlot = slot;
++	m_noticeText = text;
++	m_noticeTimer.start(secs);
++
++	sendNotice();
++}
++
++void CNextion::sendNotice()
++{
++	char command[100U];
++	const char* field = m_noticeMode == MODE_IDLE ? "t1" : (m_noticeSlot == 1U ? "t0" : "t2");
++	::snprintf(command, sizeof(command), "%s.txt=\"%.40s\"", field, m_noticeText.c_str());
++	sendCommand(command);
++}
++
++void CNextion::endNotice(bool redraw)
++{
++	m_noticeOn = false;
++	m_noticeTimer.stop();
++
++	// Only the line the notice took, and only on the page it is on.
++	if (!redraw || m_mode != m_noticeMode)
++		return;
++
++	if (m_mode == MODE_IDLE)
++		sendIdleStatus();
++	else if (m_mode == MODE_DMR && !m_dmrActive[m_noticeSlot - 1U])
++		sendCommand(m_noticeSlot == 1U ? "t0.txt=\"1 Listening\"" : "t2.txt=\"2 Listening\"");
++}
+diff --git a/Nextion.h b/Nextion.h
+index 3b1bd3c..90a1d48 100644
+--- a/Nextion.h
++++ b/Nextion.h
+@@ -45,6 +45,10 @@ public:
+ 
+ 	virtual bool open() override;
+ 
++	// WPSD: which modes' pages get the caller's name and details, a bit
++	// each as legacy's NextionDriver had it (SendUserDataMask).
++	void setUserDataMask(unsigned int mask);
++
+ 	virtual void close() override;
+ 
+ 	// For the ON7LDS DIY layout (3) only: the talkgroup names file, the
+@@ -85,6 +89,11 @@ protected:
+ 	virtual void writeNXDNBERInt(float ber) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void writeM17RSSIInt(int rssi) override;
++	virtual void writeM17BERInt(float ber) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writePOCSAGInt(uint32_t ric, const std::string& message) override;
+ 	virtual void clearPOCSAGInt() override;
+ 
+@@ -103,9 +112,16 @@ protected:
+ 	virtual void writeProgramsInt(const std::vector<std::string>& running) override;
+ 	virtual void writeDMRCallerInt(unsigned int slotNo, unsigned int id) override;
+ 	virtual void writeNXDNCallerInt(unsigned int id) override;
++	virtual void writeSetupAPInt(bool active, const std::string& ssid, const std::string& ipV4) override;
++	virtual void writeDeviceInt(const std::string& id) override;
+ 
+ 	virtual void writeCommandInt(const std::string& command) override;
+ 
++	virtual void writeUserDataInt(const std::string& mode, unsigned int slot, const std::string& src, const std::string& callsign, const std::string& name, const std::string& city, const std::string& state, const std::string& country) override;
++	virtual void writeTargetInt(const std::string& mode, unsigned int slot, const std::string& dst, const std::string& name) override;
++
++	virtual void writeNoticeInt(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs) override;
++
+ 	virtual void clockInt(unsigned int ms) override;
+ 
+ private:
+@@ -113,6 +129,16 @@ private:
+ 	unsigned int   m_id;
+ 	bool           m_duplex;
+ 	std::string    m_ipAddress;
++	// WPSD: the device's own Wi-Fi network (Setup-AP), from wpsd
++	bool           m_setupAP;
++	std::string    m_setupSSID;
++	std::string    m_setupIP;
++	// WPSD: the device's ID, from wpsd
++	std::string    m_deviceID;
++	void sendIdleStatus();
++	void sendIdleAddress();
++	bool setupAddressInClock() const;
++	void sendDeviceID();
+ 	float          m_temperature;
+ 	float          m_frequency;
+ 	float          m_load;
+@@ -142,12 +168,7 @@ private:
+ 
+ 	// The ON7LDS DIY layout (3): what the screen asks for, and what it
+ 	// shows beyond the other layouts
+-	typedef std::map<std::string, std::string> CFields;	// "t4.txt" -> its instruction
+ 	unsigned int   m_page;					// the page last shown
+-	CFields        m_fields[NEXTION_PAGES];			// each page's fields as last sent
+-	std::deque<CFields> m_heard[NEXTION_PAGES];		// each page's last calls, newest first
+-	bool           m_inCall[NEXTION_PAGES];
+-	bool           m_held;					// the screen is on its own pages
+ 	bool           m_asleep;
+ 	unsigned int   m_sleepWhenIdle;
+ 	CTimer         m_sleepTimer;
+@@ -169,14 +190,75 @@ private:
+ 	bool           m_dmrCallerSet;
+ 	CIdEntry       m_nxdnCaller;
+ 	bool           m_nxdnCallerSet;
++	// WPSD: caller details and talkgroup names, in the fields legacy
++	// WPSD's NextionDriver used (WPSD's Nextion_Field_Use.md).
++	struct UserData {
++		std::string callsign;
++		std::string name;
++		std::string city;
++		std::string state;
++		std::string country;
++	};
++	unsigned int   m_userDataMask;
++	std::map<std::string, UserData>    m_users;	// "DMR/W0CHP" -> who; recent only
++	std::map<std::string, std::string> m_targets;	// "5000091" -> its name; recent only
++	std::string    m_dmrSrc[2U];
++	std::string    m_dmrDst[2U];
++	bool           m_dmrActive[2U];
++	std::string    m_callMode;		// the call on another mode's page
++	std::string    m_callSrc;
++	std::string    m_callLine;		// its caller line, as MMDVM-Host gave it
++	std::string    m_dmrLine[2U];
++
++	bool userDataFor(const std::string& mode) const;
++	void callStarted(const std::string& mode, const std::string& src);
++	void sendUserData(unsigned int first, unsigned int status, const std::string& mode, const std::string& src);
++	void sendCallerLine(const std::string& field, const std::string& line, const std::string& mode, const std::string& src);
++	void sendTarget(unsigned int slotNo);
++	static std::string baseCall(const std::string& src);
++	static std::string quoted(const std::string& text);
++
++	// WPSD: what each page was last told, for the screen's own commands
++	// (as NextionDriver answered them): 2A FE <page> sends a page's text
++	// fields again, 2A FD <page> <n> its last n calls (LH<i>t<f>), and
++	// 2A FC 1 / 2A FC 0 holds and resumes updates while a layout shows
++	// a page of its own. Pages are NextionDriver's numbers: MMDVM 0,
++	// DStar 1, DMR 2, YSF 3, P25 4, NXDN 5, POCSAG 6; and M17 7, FM 8.
++	static const unsigned int PAGE_FIELDS = 40U;	// t0 ... t39
++	static const unsigned int LH_ENTRIES  = 20U;
++	struct LHEntry {
++		unsigned int serial;
++		std::vector<std::string> fields;		// "txt=\"...\"", by field
++	};
++	std::string    m_pageFields[NEXTION_PAGES][PAGE_FIELDS];
++	std::deque<LHEntry> m_lh[NEXTION_PAGES];	// newest first
++	unsigned int   m_lhOpen[NEXTION_PAGES][2U];	// the call each lane writes to (0: none)
++	unsigned int   m_lhSerial;
++	bool           m_inhibit;		// updates held (2A FC 1)
++	CTimer         m_inhibitTimer;		// held at most this long
++	bool           m_direct;		// sending an answer: never held
++	CTimer         m_noticeTimer;		// a notice from wpsd shown: until
++	bool           m_noticeOn;
++	unsigned char  m_noticeMode;		// ... on the idle page or a DMR slot's line
++	unsigned int   m_noticeSlot;
++	std::string    m_noticeText;
++
++	void sendNotice();
++	void endNotice(bool redraw);
++
++	void lhStart(unsigned int page, unsigned int lane);
++	void lhEnd(unsigned int page, unsigned int lane);
++	void remember(const std::string& command);
++	void sendPageFields(unsigned int page);
++	void sendPage(unsigned int page);
++	void sendLastHeard(unsigned int page, unsigned int count);
++	void resume();
++	static int pageNumber(const std::string& name);
++	static unsigned int dmrLane(unsigned int field);
+ 
+ 	void sendCommand(const std::string& command);
+ 	void queueCommand(const std::string& command);
+-	void track(const std::string& command);
+-	void callStatus(unsigned int status);
+ 	void screenCommand(const unsigned char* data, unsigned int length);
+-	void sendScreenData(unsigned int page);
+-	void sendLastHeard(unsigned int page, unsigned int count);
+ 	void sendModel();
+ 	void sendModes(bool direct);
+ 	bool isRunning(const char* name1, const char* name2 = nullptr) const;
+diff --git a/OLED.cpp b/OLED.cpp
+index 583715b..a3e13b9 100644
+--- a/OLED.cpp
++++ b/OLED.cpp
+@@ -24,25 +24,29 @@
+ 
+ #include "OLED.h"
+ 
++#include <cctype>
++#include <cstdio>
++
+ //Logo MMDVM for Idle Screen
++// WPSD: WPSD Palisade's logo, 128x16px: the arrow from its mark, WPSD over PALISADE
+ static unsigned char logo_glcd_bmp[] =
+ {
+-0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-0x01, 0xF8, 0x03, 0xFC, 0x7F, 0x80, 0x3F, 0xC7, 0xFF, 0xFC, 0xF8, 0x00, 0xF9, 0xFC, 0x01, 0xFE,
+-0x01, 0xFC, 0x07, 0xFC, 0x7F, 0xC0, 0x7F, 0xC4, 0x00, 0x02, 0x48, 0x00, 0x91, 0xFE, 0x03, 0xFE,
+-0x03, 0xFC, 0x07, 0xFC, 0x7F, 0xC0, 0x7F, 0xC5, 0xFF, 0xF1, 0x24, 0x01, 0x23, 0xFE, 0x03, 0xFE,
+-0x03, 0xFE, 0x0F, 0xBC, 0x7B, 0xE0, 0xFB, 0xC5, 0x00, 0x09, 0x24, 0x01, 0x23, 0xDF, 0x07, 0xDE,
+-0x07, 0xDE, 0x0F, 0x3C, 0x79, 0xE0, 0xF3, 0xC5, 0x00, 0x05, 0x12, 0x02, 0x47, 0xCF, 0x07, 0x9E,
+-0x07, 0x9F, 0x1F, 0x3C, 0x79, 0xF1, 0xF3, 0xC5, 0x00, 0x05, 0x12, 0x02, 0x47, 0x8F, 0x8F, 0x9E,
+-0x0F, 0x8F, 0x1E, 0x3C, 0x78, 0xF1, 0xE3, 0xC5, 0x00, 0x05, 0x09, 0x04, 0x8F, 0x87, 0x8F, 0x1E,
+-0x0F, 0x0F, 0xBE, 0x3C, 0x78, 0xFB, 0xE3, 0xC5, 0x00, 0x05, 0x09, 0x04, 0x8F, 0x07, 0xDF, 0x1E,
+-0x1F, 0x07, 0xFC, 0x3C, 0x78, 0x7F, 0xC3, 0xC5, 0x00, 0x05, 0x04, 0x89, 0x1F, 0x03, 0xFE, 0x1E,
+-0x1E, 0x03, 0xFC, 0x3C, 0x78, 0x7F, 0xC3, 0xC5, 0x00, 0x09, 0x04, 0x89, 0x1E, 0x01, 0xFE, 0x1E,
+-0x3E, 0x03, 0xF8, 0x3C, 0x78, 0x3F, 0x83, 0xC5, 0xFF, 0xF1, 0x02, 0x72, 0x3E, 0x01, 0xFC, 0x1E,
+-0x3C, 0x01, 0xF0, 0x3C, 0x78, 0x1F, 0x03, 0xC4, 0x00, 0x02, 0x02, 0x02, 0x3C, 0x00, 0xF8, 0x1E,
+-0x7C, 0x01, 0xF0, 0x3C, 0x78, 0x1F, 0x03, 0xC7, 0xFF, 0xFC, 0x01, 0xFC, 0x7C, 0x00, 0xF8, 0x1E,
+-0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
++0x00, 0x00, 0x00, 0x00, 0x07, 0xf8, 0x00, 0xc0, 0x67, 0xe1, 0xf1, 0xf0, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x07, 0xfe, 0x00, 0xc0, 0x66, 0x33, 0x19, 0x98, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0xc0, 0x66, 0x33, 0x01, 0x8c, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x83, 0x80, 0xc4, 0x66, 0x31, 0xe1, 0x8c, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0xc1, 0x80, 0xce, 0x67, 0xe0, 0x71, 0x8c, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0xe1, 0xc0, 0xdb, 0x66, 0x00, 0x19, 0x8c, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xc0, 0xf1, 0xe6, 0x00, 0x19, 0x8c, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x7f, 0xf8, 0xc0, 0xe0, 0xe6, 0x03, 0x19, 0x98, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x7f, 0xf8, 0xc0, 0xc0, 0x66, 0x01, 0xf1, 0xf0, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0xe1, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0xc1, 0x80, 0x71, 0x10, 0x9c, 0x46, 0x38, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x83, 0x80, 0x52, 0x90, 0x90, 0xa5, 0x20, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x73, 0x90, 0x9c, 0xe5, 0x30, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x07, 0xfe, 0x00, 0x42, 0x90, 0x84, 0xa5, 0x20, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x07, 0xf8, 0x00, 0x42, 0x9c, 0x9c, 0xa6, 0x38, 0x00, 0x00, 0x00, 0x00
+ };
+ 
+ //Logo D-Star 128x16 px
+@@ -150,6 +154,28 @@ const unsigned char logo_NXDN_bmp[] =
+ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+ };
+ 
++// Logo M17_sm, 128x16px
++const unsigned char logo_M17_bmp[] =
++{
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x62, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x67, 0x37, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xe7, 0x33, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xef, 0x70, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xee, 0xf0, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xff, 0xf1, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x7f, 0x31, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x77, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x77, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0e, 0x67, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x60, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++};
++
++
+ // Logo POCASG/DAPNET, 128x16px
+ const unsigned char logo_POCSAG_bmp[] =
+ {
+@@ -184,6 +210,20 @@ m_displayScroll(displayScroll),
+ m_displayRotate(displayRotate),
+ m_displayLogoScreensaver(displayLogoScreensaver),
+ m_ipaddress(),
++m_setupAP(false),
++m_setupSSID(),
++m_setupIP(),
++m_deviceID(),
++m_initializing(false),
++m_callers(),
++m_dmrLast(),
++m_redrawKey(),
++m_redraw(),
++m_altMS(0U),
++m_altID(false),
++m_noticeMS(0U),
++m_noticeSlot(0U),
++m_noticeDrawing(false),
+ m_tempC(0.0F),
+ m_tempF(0.0F),
+ m_display()
+@@ -223,19 +263,32 @@ bool COLED::open()
+ 	m_display.clearDisplay();	// clears the screen  buffer
+ 	m_display.display();		// display it (clear display)
+ 
++	m_initializing = true;
++	drawInitializing();
++
++	return true;
++}
++
++// WPSD: the screen until the radio is idle, with the device's ID and
++// address as soon as wpsd has sent them.
++void COLED::drawInitializing()
++{
++	m_display.clearDisplay();
+ 	OLED_statusbar();
+ 
+-	m_display.setCursor(0, OLED_LINE4);
+-	m_display.setTextSize(1);
+-	m_display.print("   -Initializing-");
+-	m_display.display();
++	centered(OLED_LINE3, "-Initializing-");
++	idLine(OLED_LINE5);
++	centered(OLED_LINE6, m_ipaddress);
+ 
+-	return true;
++	m_display.display();
+ }
+ 
+ void COLED::setIdleInt()
+ {
+ 	m_mode = MODE_IDLE;
++	m_initializing = false;
++	m_redraw = nullptr;
++	m_redrawKey.clear();
+ 
+ 	m_display.clearDisplay();
+ 
+@@ -244,20 +297,27 @@ void COLED::setIdleInt()
+ 	if (m_displayScroll && m_displayLogoScreensaver)
+ 		m_display.startscrolldiagleft(0x00, 0x0f);  //the MMDVM logo scrolls the whole screen
+ 
+-	// Let's let the users know if they are in Auto-AP mode..
+-	// Connected to network - no Auto-AP mode; normal display layout...
+-	if (m_displayLogoScreensaver) {
+-		m_display.setCursor(0, OLED_LINE2);
+-		m_display.setTextSize(1);
+-		m_display.print("		-IDLE-");
+-		m_display.setCursor(0, OLED_LINE4);
+-		m_display.printf("%s", m_ipaddress.c_str());
++	// WPSD: with the device's own Wi-Fi network up (setup or recovery),
++	// say so, and how to reach it -- shown whatever the idle screen
++	// setting, as it is how a station with no network is found.
++	if (m_setupAP) {
++		bool recovery = m_setupSSID.compare(0U, 14U, "WPSD-Recovery-") == 0;
++		centered(OLED_LINE2, recovery ? "Recovery network" : "Setup network");
++		centered(OLED_LINE3, m_setupSSID);
++		centered(OLED_LINE5, m_setupIP);
++	} else if (m_displayLogoScreensaver) {
++		// WPSD: the device's ID at double size, which find.wpsd.direct
++		// asks for when a network has more than one WPSD device.
++		if (!m_deviceID.empty())
++			centered(OLED_LINE2, "ID " + m_deviceID.substr(0U, 6U), 2U);
++
++		centered(OLED_LINE4, m_ipaddress);
+ 
+ 		// Display temperature
+ 		if (m_tempC > 0.0F) {
+-			m_display.setCursor(0, OLED_LINE5);
+-			m_display.setTextSize(1);
+-			m_display.printf("Temp: %.0fF / %.0fC ", m_tempF, m_tempC);
++			char temp[32];
++			::snprintf(temp, sizeof(temp), "Temp: %.0fF / %.0fC", m_tempF, m_tempC);
++			centered(OLED_LINE5, temp);
+ 		}
+ 	}
+ 
+@@ -271,10 +331,8 @@ void COLED::setErrorInt()
+ 	m_display.clearDisplay();
+ 	OLED_statusbar();
+ 
+-	m_display.setTextWrap(true);	// text wrap temorally enable
+-	m_display.setCursor(0, OLED_LINE1);
+-	m_display.printf("ERROR");
+-	m_display.setTextWrap(false);
++	centered(OLED_LINE3, "ERROR");
++	idLine(OLED_LINE6);
+ 
+ 	m_display.display();
+ }
+@@ -286,11 +344,9 @@ void COLED::setLockoutInt()
+ 	m_display.clearDisplay();
+ 	OLED_statusbar();
+ 
+-	m_display.setCursor(0, 30);
+-	m_display.setTextSize(3);
+-	m_display.print("Lockout");
++	centered(30, "Lockout", 3U);
++	idLine(OLED_LINE6);
+ 
+-	m_display.setTextSize(1);
+ 	m_display.display();
+ }
+ 
+@@ -301,11 +357,8 @@ void COLED::setQuitInt()
+ 	m_display.clearDisplay();
+ 	OLED_statusbar();
+ 
+-	m_display.setCursor(0, 30);
+-	m_display.setTextSize(2);
+-	m_display.print(" Stopping");
++	centered(30, "Stopping", 2U);
+ 
+-	m_display.setTextSize(1);
+ 	m_display.display();
+ 	sleep(2);
+ }
+@@ -315,19 +368,38 @@ void COLED::writeDStarInt(const std::string& my1, const std::string& my2, const
+ 	m_mode = MODE_DSTAR;
+ 
+ 	m_display.clearDisplay();
+-	m_display.fillRect(0, OLED_LINE3, m_display.width(), m_display.height(), BLACK); //clear everything beneath logo
++
++	// WPSD: who the caller is, as for every mode; the suffix, the
++	// destination and the route on the line under them.
++	std::string call = trim(my1);
++	std::string suffix = trim(my2);
++	m_display.setCursor(0, OLED_LINE2);
++	m_display.printf("%s", callerLine("D-Star", call).c_str());
+ 
+ 	m_display.setCursor(0, OLED_LINE3);
+-	m_display.printf("%s %.8s/%4.4s", type.c_str(), my1.c_str(), my2.c_str());
++	if (suffix.empty())
++		m_display.printf("%s -> %.8s", type.c_str(), trim(your).c_str());
++	else
++		m_display.printf("%s /%.4s -> %.8s", type.c_str(), suffix.c_str(), trim(your).c_str());
+ 
+-	m_display.setCursor(0, OLED_LINE4);
+-	m_display.printf("-> %.8s", your.c_str());
++	if (!trim(reflector).empty()) {
++		m_display.setCursor(0, OLED_LINE4);
++		m_display.printf("via %.8s", reflector.c_str());
++	}
+ 
+-	m_display.setCursor(0, OLED_LINE5);
+-	m_display.printf("via %.8s", reflector.c_str());
++	const CallerInfo* info = findCaller("D-Star", call);
++	if (info != nullptr) {
++		std::string place = info->city;
++		if (!place.empty() && !info->state.empty())
++			place += ", ";
++		place += info->state;
++		m_display.setCursor(0, OLED_LINE5);
++		m_display.printf("%s", place.c_str());
++		m_display.setCursor(0, OLED_LINE6);
++		m_display.printf("%s", info->country.c_str());
++	}
+ 
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
++	remember("D-Star", call, [=]() { writeDStarInt(my1, my2, your, type, reflector); });
+ 
+ 	OLED_statusbar();
+ 
+@@ -336,51 +408,57 @@ void COLED::writeDStarInt(const std::string& my1, const std::string& my2, const
+ 
+ void COLED::clearDStarInt()
+ {
+-	m_display.fillRect(0, OLED_LINE3, m_display.width(),m_display.height(), BLACK); //clear everything beneath the logo
+-
+-	m_display.setCursor(40, OLED_LINE3);
+-	m_display.print("Standby");
+-
+-	m_display.setCursor(0, OLED_LINE5);
+-	m_display.printf("%s", m_ipaddress.c_str());
+-
+-	m_display.display();
++	standby("Standby");
+ }
+ 
+ void COLED::writeDMRInt(unsigned int slotNo,const std::string& src, bool group, unsigned int dst, const std::string& type)
+ {
++	endNotice();
++
+ 	if (m_mode != MODE_DMR) {
+ 		m_display.clearDisplay();
+ 		m_mode = MODE_DMR;
++		m_redraw = nullptr;
++		m_redrawKey.clear();
+ 		clearDMRInt(slotNo);
+ 	}
+ 
++	// WPSD: the caller's name with the callsign, and on simplex their
++	// city, state and country, when wpsd has sent them (writeCallerInt
++	// redraws this when they arrive just after the call starts).
++	std::string who = callerLine("DMR", src);
++	const CallerInfo* info = findCaller("DMR", src);
++
++	if (slotNo == 1U || slotNo == 2U)
++		m_dmrLast[slotNo] = LastCall{true, src, group, dst, type};
++
+ 	// if both slots, use lines 2-3 for slot 1, lines 4-5 for slot 2
+ 	// if single slot, use lines 2-3
+ 	if (m_duplex) {
+-		if (slotNo == 1U) {
+-			m_display.fillRect(0, OLED_LINE2, m_display.width(), OLED_LINE4 - OLED_LINE2, BLACK);
+-			m_display.setCursor(0, OLED_LINE2);
+-			m_display.printf("%s",src.c_str());
+-			m_display.setCursor(0, OLED_LINE3);
+-			m_display.printf("Slot: %i %s %s%u", slotNo, type.c_str(), group ? "TG: " : "", dst);
+-		} else {
+-			m_display.fillRect(0, OLED_LINE4, m_display.width(), OLED_LINE6 - OLED_LINE4, BLACK);
+-			m_display.setCursor(0, OLED_LINE4);
+-			m_display.printf("%s", src.c_str());
+-			m_display.setCursor(0, OLED_LINE5);
+-			m_display.printf("Slot: %i %s %s%u", slotNo, type.c_str(), group ? "TG: " : "", dst);
+-		}
++		// WPSD: clear only this slot's two lines, so the other slot's
++		// call stays on the screen.
++		int y = slotNo == 1U ? OLED_LINE2 : OLED_LINE4;
++		m_display.fillRect(0, y, m_display.width(), (slotNo == 1U ? OLED_LINE4 : OLED_LINE6) - y, BLACK);
++		m_display.setCursor(0, y);
++		m_display.printf("%s", who.c_str());
++		m_display.setCursor(0, slotNo == 1U ? OLED_LINE3 : OLED_LINE5);
++		m_display.printf("Slot: %i %s %s%u", slotNo, type.c_str(), group ? "TG: " : "", dst);
+ 
+-		m_display.fillRect(0, OLED_LINE6, m_display.width(), 20, BLACK);
+-		m_display.setCursor(0, OLED_LINE6);
+-		m_display.printf("%s", m_ipaddress.c_str());
++		dmrBottomLine();
+ 	} else {
+ 		m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+ 		m_display.setCursor(0, OLED_LINE2);
+-		m_display.printf("%s", src.c_str());
++		m_display.printf("%s", who.c_str());
+ 		m_display.setCursor(0, OLED_LINE3);
+ 		m_display.printf("Slot: %i %s %s%u", slotNo, type.c_str(), group ? "TG: " : "", dst);
++		if (info != nullptr) {
++			m_display.setCursor(0, OLED_LINE4);
++			m_display.printf("%s", info->city.c_str());
++			m_display.setCursor(0, OLED_LINE5);
++			m_display.printf("%s", info->state.c_str());
++			m_display.setCursor(0, OLED_LINE6);
++			m_display.printf("%s", info->country.c_str());
++		}
+ 	}
+ 
+ 	OLED_statusbar();
+@@ -390,28 +468,71 @@ void COLED::writeDMRInt(unsigned int slotNo,const std::string& src, bool group,
+ 
+ void COLED::clearDMRInt(unsigned int slotNo)
+ {
+-	// if both slots, use lines 2-3 for slot 1, lines 4-5 for slot 2
+-	// if single slot, use lines 2-3
+-	if (m_duplex){
+-		if (slotNo == 1U) {
+-			m_display.fillRect(0, OLED_LINE3, m_display.width(), OLED_LINE4 - OLED_LINE3, BLACK);
+-			m_display.setCursor(0, OLED_LINE3);
+-			m_display.print("Slot: 1 Standby");
++	if (slotNo == 1U || slotNo == 2U)
++		m_dmrLast[slotNo].valid = false;
++
++	// WPSD: a notice on the screen stays its time (a dropped call ends
++	// just after it is shown); the slot is drawn when it goes.
++	if (m_noticeMS > 0U)
++		return;
++
++	if (!m_duplex) {
++		char text[24];
++		::snprintf(text, sizeof(text), "Slot: %u Standby", slotNo);
++		standby(text);
++		return;
++	}
++
++	// Duplex: the slot's last caller stays above its "Standby" (lines
++	// 2-3 for slot 1, 4-5 for slot 2).
++	int y = slotNo == 1U ? OLED_LINE3 : OLED_LINE5;
++	m_display.fillRect(0, y, m_display.width(), (slotNo == 1U ? OLED_LINE4 : OLED_LINE6) - y, BLACK);
++	m_display.setCursor(0, y);
++	m_display.printf("Slot: %u Standby", slotNo);
++
++	m_altMS = 0U;
++	m_altID = false;
++	dmrBottomLine();
++
++	m_display.display();
++}
++
++// WPSD: DMR duplex's bottom line: the address, or (while both slots are
++// on standby) the device's ID in turn with it, every 5 seconds.
++void COLED::dmrBottomLine()
++{
++	m_display.fillRect(0, OLED_LINE6, m_display.width(), m_display.height() - OLED_LINE6, BLACK);
++	if (m_altID && !m_deviceID.empty())
++		idLine(OLED_LINE6);
++	else
++		centered(OLED_LINE6, m_ipaddress);
++}
++
++void COLED::clockInt(unsigned int ms)
++{
++	if (m_noticeMS > 0U) {
++		if (ms < m_noticeMS) {
++			m_noticeMS -= ms;
+ 		} else {
+-			m_display.fillRect(0, OLED_LINE5, m_display.width(), OLED_LINE6 - OLED_LINE5, BLACK);
+-			m_display.setCursor(0, OLED_LINE5);
+-			m_display.print("Slot: 2 Standby");
++			m_noticeMS = 0U;
++			restoreAfterNotice();
+ 		}
+-	} else {
+-		m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+-		m_display.setCursor(0, OLED_LINE3);
+-		m_display.printf("Slot: %i Standby", slotNo);
++		return;
+ 	}
+ 
+-	m_display.fillRect(0, OLED_LINE6, m_display.width(), 20, BLACK);
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
++	if (m_mode != MODE_DMR || !m_duplex || m_dmrLast[1U].valid || m_dmrLast[2U].valid || m_deviceID.empty()) {
++		m_altMS = 0U;
++		m_altID = false;
++		return;
++	}
++
++	m_altMS += ms;
++	if (m_altMS < 5000U)
++		return;
+ 
++	m_altMS = 0U;
++	m_altID = !m_altID;
++	dmrBottomLine();
+ 	m_display.display();
+ }
+ 
+@@ -420,13 +541,17 @@ void COLED::writeFusionInt(const std::string& source, const std::string& dest, u
+ 	m_mode = MODE_YSF;
+ 
+ 	m_display.clearDisplay();
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+ 
+-	m_display.setCursor(0, OLED_LINE4);
+-	m_display.printf("%s %.10s", type.c_str(), source.c_str());
++	std::string call = trim(source);
++	m_display.setCursor(0, OLED_LINE2);
++	m_display.printf("%s", callerLine("YSF", call).c_str());
+ 
+-	m_display.setCursor(0, OLED_LINE5);
+-	m_display.printf("  DG-ID %u", dgid);
++	m_display.setCursor(0, OLED_LINE3);
++	m_display.printf("%s  DG-ID %u", type.c_str(), dgid);
++
++	location(findCaller("YSF", call));
++
++	remember("YSF", call, [=]() { writeFusionInt(source, dest, dgid, type, origin); });
+ 
+ 	OLED_statusbar();
+ 
+@@ -435,15 +560,7 @@ void COLED::writeFusionInt(const std::string& source, const std::string& dest, u
+ 
+ void COLED::clearFusionInt()
+ {
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+-
+-	m_display.setCursor(40, OLED_LINE4);
+-	m_display.print("Standby");
+-
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
+-
+-	m_display.display();
++	standby("Standby");
+ }
+ 
+ void COLED::writeP25Int(const std::string& source, bool group, unsigned int dest, const std::string& type)
+@@ -451,13 +568,17 @@ void COLED::writeP25Int(const std::string& source, bool group, unsigned int dest
+ 	m_mode = MODE_P25;
+ 
+ 	m_display.clearDisplay();
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
++
++	std::string call = trim(source);
++	m_display.setCursor(0, OLED_LINE2);
++	m_display.printf("%s", callerLine("P25", call).c_str());
+ 
+ 	m_display.setCursor(0, OLED_LINE3);
+-	m_display.printf("%s %.10s", type.c_str(), source.c_str());
++	m_display.printf("%s %s%u", type.c_str(), group ? "TG" : "", dest);
+ 
+-	m_display.setCursor(0, OLED_LINE4);
+-	m_display.printf("  %s%u", group ? "TG" : "", dest);
++	location(findCaller("P25", call));
++
++	remember("P25", call, [=]() { writeP25Int(source, group, dest, type); });
+ 
+ 	OLED_statusbar();
+ 
+@@ -466,15 +587,7 @@ void COLED::writeP25Int(const std::string& source, bool group, unsigned int dest
+ 
+ void COLED::clearP25Int()
+ {
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+-
+-	m_display.setCursor(40, OLED_LINE4);
+-	m_display.print("Standby");
+-
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
+-
+-	m_display.display();
++	standby("Standby");
+ }
+ 
+ void COLED::writeNXDNInt(const std::string& source, bool group, unsigned int dest, const std::string& type)
+@@ -482,13 +595,17 @@ void COLED::writeNXDNInt(const std::string& source, bool group, unsigned int des
+ 	m_mode = MODE_NXDN;
+ 
+ 	m_display.clearDisplay();
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+ 
++	std::string call = trim(source);
+ 	m_display.setCursor(0, OLED_LINE2);
+-	m_display.printf("%s %s", type.c_str(), source.c_str());
++	m_display.printf("%s", callerLine("NXDN", call).c_str());
+ 
+ 	m_display.setCursor(0, OLED_LINE3);
+-	m_display.printf("  %s%u", group ? "TG" : "", dest);
++	m_display.printf("%s %s%u", type.c_str(), group ? "TG" : "", dest);
++
++	location(findCaller("NXDN", call));
++
++	remember("NXDN", call, [=]() { writeNXDNInt(source, group, dest, type); });
+ 
+ 	OLED_statusbar();
+ 
+@@ -497,17 +614,36 @@ void COLED::writeNXDNInt(const std::string& source, bool group, unsigned int des
+ 
+ void COLED::clearNXDNInt()
+ {
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
++	standby("Standby");
++}
++
++void COLED::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++	m_mode = MODE_M17;
+ 
+-	m_display.setCursor(40, OLED_LINE3);
+-	m_display.print("Standby");
++	m_display.clearDisplay();
+ 
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
++	std::string call = trim(source);
++	m_display.setCursor(0, OLED_LINE2);
++	m_display.printf("%s", callerLine("M17", call).c_str());
++
++	m_display.setCursor(0, OLED_LINE3);
++	m_display.printf("%s -> %s", type.c_str(), trim(dest).c_str());
++
++	location(findCaller("M17", call));
++
++	remember("M17", call, [=]() { writeM17Int(source, dest, type); });
++
++	OLED_statusbar();
+ 
+ 	m_display.display();
+ }
+ 
++void COLED::clearM17Int()
++{
++	standby("Standby");
++}
++
+ void COLED::writePOCSAGInt(uint32_t ric, const std::string& message)
+ {
+ 	int pos;
+@@ -573,15 +709,7 @@ void COLED::writePOCSAGInt(uint32_t ric, const std::string& message)
+ 
+ void COLED::clearPOCSAGInt()
+ {
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+-
+-	m_display.setCursor(40, OLED_LINE3);
+-	m_display.print("Standby");
+-
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
+-
+-	m_display.display();
++	standby("Standby");
+ }
+ 
+ void COLED::writeFMInt(const std::string& state)
+@@ -591,8 +719,7 @@ void COLED::writeFMInt(const std::string& state)
+ 	m_display.clearDisplay();
+ 	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+ 
+-	m_display.setCursor(0, OLED_LINE3);
+-	m_display.printf("%s", state.c_str());
++	centered(OLED_LINE3, state);
+ 
+ 	OLED_statusbar();
+ 
+@@ -601,54 +728,25 @@ void COLED::writeFMInt(const std::string& state)
+ 
+ void COLED::clearFMInt()
+ {
+-	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
+-
+-	m_display.setCursor(40, OLED_LINE3);
+-	m_display.print("Standby");
+-
+-	m_display.setCursor(0, OLED_LINE6);
+-	m_display.printf("%s", m_ipaddress.c_str());
+-
+-	m_display.display();
++	standby("Standby");
+ }
+ 
+ void COLED::writeCWInt()
+ {
+ 	m_display.clearDisplay();
+ 
+-	m_display.setCursor(0, 30);
+-	m_display.setTextSize(2);
+-	m_display.print("CW ID TX");
++	centered(30, "CW ID TX", 2U);
+ 
+-	m_display.setTextSize(1);
+ 	m_display.display();
+ 
+ 	if (m_displayScroll)
+ 		m_display.startscrollleft(0x02, 0x0f);
+ }
+ 
++// WPSD: after a CW ID, the idle screen as it always is.
+ void COLED::clearCWInt()
+ {
+-	m_display.clearDisplay();
+-
+-	m_display.setCursor(0, OLED_LINE1);
+-	m_display.setTextSize(2);
+-	m_display.setTextSize(1);
+-	m_display.print(" -IDLE-");
+-	m_display.setCursor(0, OLED_LINE3);
+-	m_display.printf("%s", m_ipaddress.c_str());
+-
+-	// Display temperature
+-	if (m_tempC > 0.0F) {
+-		m_display.setCursor(0, OLED_LINE5);
+-		m_display.setTextSize(1);
+-		m_display.printf("Temp: %.0fF / %.0fC ", m_tempF, m_tempC);
+-	}
+-
+-	if (m_displayScroll)
+-		m_display.startscrolldiagleft(0x00, 0x0f);
+-
+-	m_display.display();
++	setIdleInt();
+ }
+ 
+ void COLED::writeGeneralInt(const std::string& callsign, unsigned int id, bool duplex)
+@@ -669,9 +767,8 @@ void COLED::close()
+ 	if (m_displayScroll)
+ 		m_display.startscrollleft(0x00, 0x01);
+ 
+-	m_display.setCursor(0, OLED_LINE3);
+-	m_display.setTextSize(2);
+-	m_display.print(" -OFFLINE-");
++	centered(OLED_LINE3, "-OFFLINE-", 2U);
++	idLine(OLED_LINE6);
+ 	m_display.display();
+ 
+ 	m_display.close();
+@@ -679,6 +776,10 @@ void COLED::close()
+ 
+ void COLED::OLED_statusbar()
+ {
++	// WPSD: whatever else is drawn takes the notice's place.
++	if (!m_noticeDrawing)
++		m_noticeMS = 0U;
++
+ 	m_display.stopscroll();
+ 	m_display.fillRect(0, 0, m_display.width(), 16, BLACK);
+ 	m_display.setTextColor(WHITE);
+@@ -694,6 +795,8 @@ void COLED::OLED_statusbar()
+ 		m_display.drawBitmap(0, 0, logo_P25_bmp, 128, 16, WHITE);
+ 	else if (m_mode == MODE_NXDN)
+ 		m_display.drawBitmap(0, 0, logo_NXDN_bmp, 128, 16, WHITE);
++	else if (m_mode == MODE_M17)
++		m_display.drawBitmap(0, 0, logo_M17_bmp, 128, 16, WHITE);
+ 	else if (m_mode == MODE_POCSAG)
+ 		m_display.drawBitmap(0, 0, logo_POCSAG_bmp, 128, 16, WHITE);
+ 	else if (m_displayLogoScreensaver)
+@@ -726,6 +829,233 @@ void COLED::writeIPInt(const std::string& name, const std::string& ipV4, const s
+ 	// The idle screen shows the address: redraw it now, rather than after the next call
+ 	if (m_mode == MODE_IDLE)
+ 		setIdle();
++	else if (m_initializing)
++		drawInitializing();
++}
++
++// WPSD: the device's own Wi-Fi network, from wpsd. Shown on the idle
++// screen while it is up.
++void COLED::writeSetupAPInt(bool active, const std::string& ssid, const std::string& ipV4)
++{
++	bool changed = active != m_setupAP || ssid != m_setupSSID || ipV4 != m_setupIP;
++
++	m_setupAP   = active;
++	m_setupSSID = ssid;
++	m_setupIP   = ipV4;
++
++	if (changed && m_mode == MODE_IDLE)
++		setIdleInt();
++}
++
++// WPSD: the device's ID, from wpsd with the addresses.
++void COLED::writeDeviceInt(const std::string& id)
++{
++	if (id == m_deviceID)
++		return;
++
++	m_deviceID = id;
++
++	if (m_mode == MODE_IDLE)
++		setIdleInt();
++	else if (m_initializing)
++		drawInitializing();
++}
++
++// WPSD: who a caller is, from wpsd (RadioID's lists on the device, then
++// WPSD's callsign service), for every mode but POCSAG. It arrives just
++// after the call starts, so redraw the call it belongs to if it is
++// still on the screen.
++void COLED::writeCallerInt(const std::string& mode, const std::string& src, const std::string& name, const std::string& city, const std::string& state, const std::string& country)
++{
++	std::string key = callerKey(mode, src);
++	if (key.empty())
++		return;
++
++	if (m_callers.size() >= 32U)
++		m_callers.clear();
++	m_callers[key] = CallerInfo{name, city, state, country};
++
++	if (mode == "DMR" && m_mode == MODE_DMR) {
++		for (unsigned int slot = 1U; slot <= 2U; slot++) {
++			LastCall last = m_dmrLast[slot];
++			if (last.valid && callerKey("DMR", last.src) == key)
++				writeDMRInt(slot, last.src, last.group, last.dst, last.type);
++		}
++	} else if (m_redraw && m_redrawKey == key) {
++		// A copy: the redraw sets m_redraw again.
++		std::function<void()> redraw = m_redraw;
++		redraw();
++	}
++}
++
++// WPSD: the call on the screen, to draw again when its caller's details
++// arrive.
++void COLED::remember(const std::string& mode, const std::string& src, std::function<void()> redraw)
++{
++	m_redrawKey = callerKey(mode, src);
++	m_redraw    = redraw;
++}
++
++// "D-Star/W0CHP": the mode and the base callsign (no suffix, padding or
++// SSID), as wpsd looks callers up; a DMR or NXDN ID as it comes.
++std::string COLED::callerKey(const std::string& mode, const std::string& src)
++{
++	std::string call = trim(src);
++	std::string::size_type end = call.find_first_of(" -/");
++	if (end != std::string::npos)
++		call = call.substr(0U, end);
++	if (call.empty())
++		return std::string();
++	for (std::string::size_type i = 0U; i < call.length(); i++)
++		call[i] = ::toupper(call[i]);
++	return mode + "/" + call;
++}
++
++const COLED::CallerInfo* COLED::findCaller(const std::string& mode, const std::string& src) const
++{
++	auto it = m_callers.find(callerKey(mode, src));
++	return it == m_callers.end() ? nullptr : &it->second;
++}
++
++// "W0CHP Chip": the callsign, and the name when known.
++std::string COLED::callerLine(const std::string& mode, const std::string& src) const
++{
++	const CallerInfo* info = findCaller(mode, src);
++	if (info == nullptr || info->name.empty())
++		return src;
++	return src + " " + info->name;
++}
++
++// WPSD: a caller's city, state and country on lines 4 to 6.
++void COLED::location(const CallerInfo* info)
++{
++	if (info == nullptr)
++		return;
++
++	m_display.setCursor(0, OLED_LINE4);
++	m_display.printf("%s", info->city.c_str());
++	m_display.setCursor(0, OLED_LINE5);
++	m_display.printf("%s", info->state.c_str());
++	m_display.setCursor(0, OLED_LINE6);
++	m_display.printf("%s", info->country.c_str());
++}
++
++// WPSD: every mode's screen between calls: the mode's logo stays, then
++// what it says, the device's ID and the address, centered.
++void COLED::standby(const std::string& text)
++{
++	m_redraw = nullptr;
++	m_redrawKey.clear();
++
++	m_display.fillRect(0, OLED_LINE2, m_display.width(), m_display.height(), BLACK);
++
++	centered(OLED_LINE3, text);
++	idLine(OLED_LINE5);
++	centered(OLED_LINE6, m_ipaddress);
++
++	m_display.display();
++}
++
++// WPSD: "ID 7B398E", centered, once wpsd has sent the ID.
++void COLED::idLine(int y)
++{
++	if (!m_deviceID.empty())
++		centered(y, "ID " + m_deviceID.substr(0U, 6U));
++}
++
++// WPSD: text centered across the panel, at size 1 (6 pixels a
++// character) or larger; text wider than the panel starts at the left.
++void COLED::centered(int y, const std::string& text, unsigned char size)
++{
++	if (text.empty())
++		return;
++
++	int x = (int(m_display.width()) - int(text.length()) * 6 * size) / 2;
++	m_display.setTextSize(size);
++	m_display.setCursor(x < 0 ? 0 : x, y);
++	m_display.print(text.c_str());
++	m_display.setTextSize(1);
++}
++
++std::string COLED::trim(const std::string& s)
++{
++	std::string::size_type start = s.find_first_not_of(' ');
++	if (start == std::string::npos)
++		return std::string();
++	return s.substr(start, s.find_last_not_of(' ') - start + 1U);
+ }
+ 
+ #endif
++
++// WPSD: a short message from wpsd (an RF Remote command's result, such as
++// "Disconnect / BM TS2 dropped") over the whole screen for a few seconds;
++// then the screen as it would be, unless something else was drawn first.
++void COLED::writeNoticeInt(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs)
++{
++	if (m_initializing || m_mode == MODE_QUIT || m_mode == MODE_ERROR || m_mode == MODE_LOCKOUT)
++		return;
++
++	m_noticeDrawing = true;
++
++	m_display.clearDisplay();
++	OLED_statusbar();
++
++	centered(OLED_LINE2, title);
++	centered(OLED_LINE3, failed ? action + " FAILED" : action);
++	centered(OLED_LINE4, result);
++	centered(OLED_LINE6, m_callsign);
++
++	m_display.display();
++
++	m_noticeDrawing = false;
++	m_noticeSlot    = slot;
++	m_noticeMS      = secs * 1000U;
++}
++
++// The notice goes now (a call starts): the screen as it would be.
++void COLED::endNotice()
++{
++	if (m_noticeMS == 0U)
++		return;
++
++	m_noticeMS = 0U;
++	restoreAfterNotice();
++}
++
++void COLED::restoreAfterNotice()
++{
++	if (m_mode == MODE_IDLE) {
++		setIdleInt();
++		return;
++	}
++
++	m_display.clearDisplay();
++
++	if (m_mode == MODE_DMR) {
++		bool any = false;
++		for (unsigned int s = 1U; s <= 2U; s++) {
++			if (!m_dmrLast[s].valid)
++				continue;
++			LastCall c = m_dmrLast[s];
++			writeDMRInt(s, c.src, c.group, c.dst, c.type);
++			any = true;
++		}
++		if (m_duplex) {
++			for (unsigned int s = 1U; s <= 2U; s++) {
++				if (!m_dmrLast[s].valid)
++					clearDMRInt(s);
++			}
++		} else if (!any) {
++			clearDMRInt(m_noticeSlot == 1U ? 1U : 2U);
++		}
++	} else if (m_redraw) {
++		// A copy: the redraw sets m_redraw again.
++		std::function<void()> redraw = m_redraw;
++		redraw();
++	} else {
++		standby("Standby");
++	}
++
++	OLED_statusbar();
++	m_display.display();
++}
+diff --git a/OLED.h b/OLED.h
+index be76ee6..fcb8712 100644
+--- a/OLED.h
++++ b/OLED.h
+@@ -33,8 +33,10 @@
+ #include "Defines.h"
+ 
+ #include <string>
++#include <map>
+ #include <fstream>
+ #include <sstream>
++#include <functional>
+ 
+ #include "ArduiPi_OLED_lib.h"
+ #include "Adafruit_GFX.h"
+@@ -71,6 +73,9 @@ protected:
+ 	virtual void writeNXDNInt(const std::string& source, bool group, unsigned int dest, const std::string& type) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writePOCSAGInt(uint32_t ric, const std::string& message) override;
+ 	virtual void clearPOCSAGInt() override;
+ 
+@@ -83,6 +88,11 @@ protected:
+ 	virtual void writeGeneralInt(const std::string& callsign, unsigned int id, bool duplex) override;
+ 	virtual void writeCPUInt(float temperature, float frequency, float load) override;
+ 	virtual void writeIPInt(const std::string& name, const std::string& ipV4, const std::string& ipV6) override;
++	virtual void writeSetupAPInt(bool active, const std::string& ssid, const std::string& ipV4) override;
++	virtual void writeDeviceInt(const std::string& id) override;
++	virtual void writeCallerInt(const std::string& mode, const std::string& src, const std::string& name, const std::string& city, const std::string& state, const std::string& country) override;
++	virtual void writeNoticeInt(unsigned int slot, const std::string& title, const std::string& action, const std::string& result, bool failed, unsigned int secs) override;
++	virtual void clockInt(unsigned int ms) override;
+ 
+ private:
+ 	std::string   m_callsign;
+@@ -98,6 +108,49 @@ private:
+ 	bool          m_displayRotate;
+ 	bool          m_displayLogoScreensaver;
+ 	std::string   m_ipaddress;
++
++	// WPSD: the Setup-AP screen, and caller details from wpsd.
++	struct CallerInfo {
++		std::string name;
++		std::string city;
++		std::string state;
++		std::string country;
++	};
++	struct LastCall {
++		bool         valid;
++		std::string  src;
++		bool         group;
++		unsigned int dst;
++		std::string  type;
++	};
++	bool          m_setupAP;
++	std::string   m_setupSSID;
++	std::string   m_setupIP;
++	std::string   m_deviceID;
++	bool          m_initializing;		// "-Initializing-" until the radio is idle
++	std::map<std::string, CallerInfo> m_callers;	// "DMR/W0CHP" -> who; recent only
++	LastCall      m_dmrLast[3];			// by slot (1, 2)
++	std::string   m_redrawKey;			// the call on the screen, other modes: its caller
++	std::function<void()> m_redraw;		// ... and how to draw it again
++	unsigned int  m_altMS;				// DMR duplex standby: the address and the ID in turn
++	bool          m_altID;
++	unsigned int  m_noticeMS;			// a notice from wpsd on the screen: ms left
++	unsigned int  m_noticeSlot;			// ... the DMR slot it is about
++	bool          m_noticeDrawing;
++
++	const CallerInfo* findCaller(const std::string& mode, const std::string& src) const;
++	std::string callerLine(const std::string& mode, const std::string& src) const;
++	static std::string callerKey(const std::string& mode, const std::string& src);
++	static std::string trim(const std::string& s);
++	void remember(const std::string& mode, const std::string& src, std::function<void()> redraw);
++	void location(const CallerInfo* info);
++	void standby(const std::string& text);
++	void endNotice();
++	void restoreAfterNotice();
++	void idLine(int y);
++	void centered(int y, const std::string& text, unsigned char size = 1U);
++	void drawInitializing();
++	void dmrBottomLine();
+ 	float         m_tempC;
+ 	float         m_tempF;
+ 	ArduiPi_OLED  m_display;
+diff --git a/TFTSurenoo.cpp b/TFTSurenoo.cpp
+index ff8c2f4..5412db1 100644
+--- a/TFTSurenoo.cpp
++++ b/TFTSurenoo.cpp
+@@ -91,6 +91,7 @@ enum class LcdColour : unsigned char {
+ #define STR_DSTAR		"D-STAR"
+ #define STR_MMDVM		"MMDVM"
+ #define STR_NXDN		"NXDN"
++#define STR_M17			"M17"
+ #define STR_P25			"P25"
+ #define STR_YSF			"SystemFusion"
+ #define	STR_FM			"FM"
+@@ -310,6 +311,25 @@ void CTFTSurenoo::clearNXDNInt()
+ 	clearDStarInt();
+ }
+ 
++void CTFTSurenoo::writeM17Int(const std::string& source, const std::string& dest, const std::string& type)
++{
++	if (m_mode != MODE_M17)
++		setModeLine(STR_M17);
++
++	::snprintf(m_temp, sizeof(m_temp), "%s %s", type.c_str(), source.c_str());
++	setStatusLine(statusLineNo(0), m_temp);
++
++	::snprintf(m_temp, sizeof(m_temp), "%s", dest.c_str());
++	setStatusLine(statusLineNo(1), m_temp);
++
++	m_mode = MODE_M17;
++}
++
++void CTFTSurenoo::clearM17Int()
++{
++	clearDStarInt();
++}
++
+ void CTFTSurenoo::writePOCSAGInt(uint32_t ric, const std::string& message)
+ {
+ 	setStatusLine(statusLineNo(1), "POCSAG TX");
+diff --git a/TFTSurenoo.h b/TFTSurenoo.h
+index ed275af..a3cbd2a 100644
+--- a/TFTSurenoo.h
++++ b/TFTSurenoo.h
+@@ -57,6 +57,9 @@ protected:
+ 	virtual void writeNXDNInt(const std::string& source, bool group, unsigned int dest, const std::string& type) override;
+ 	virtual void clearNXDNInt() override;
+ 
++	virtual void writeM17Int(const std::string& source, const std::string& dest, const std::string& type) override;
++	virtual void clearM17Int() override;
++
+ 	virtual void writePOCSAGInt(uint32_t ric, const std::string& message) override;
+ 	virtual void clearPOCSAGInt() override;
+ 
+diff --git a/Version.h b/Version.h
+index 80a13f6..00bb99e 100644
+--- a/Version.h
++++ b/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20260828";
++const char* VERSION = "20260828_WPSD";
+ 
+ #endif
+diff --git a/overlays/README.md b/overlays/README.md
+index 1b92178..40960b4 100644
+--- a/overlays/README.md
++++ b/overlays/README.md
+@@ -86,7 +86,7 @@ The driver shows one page at a time, chosen by what the hotspot is doing:
+ | Page | Shown when |
+ |---|---|
+ | `idle` | nothing is being received |
+-| `call` | **any single-stream mode** is active — D-Star, DMR simplex, System Fusion, P25, NXDN, POCSAG, FM. The `banner` adapts its logo and name to the mode. |
++| `call` | **any single-stream mode** is active — D-Star, DMR simplex, System Fusion, P25, NXDN, M17, POCSAG, FM. The `banner` adapts its logo and name to the mode. |
+ | `dmr2` | DMR in **duplex** (both timeslots) |
+ | `error` | the modem reported an error |
+ | `lockout` | the modem is locked out |
+diff --git a/overlays/default.ovl b/overlays/default.ovl
+index fd4129d..a1acdc6 100644
+--- a/overlays/default.ovl
++++ b/overlays/default.ovl
+@@ -38,7 +38,7 @@ text "$tx"        x=50%+58 y=198 size=S color=ink fit=50%-74
+ text "$status"    x=center y=220 size=S align=center color=grey fit=fill
+ 
+ # ---- Call: every single-stream mode (the banner adapts to the mode) -----
+-#  D-Star, DMR simplex, System Fusion, P25, NXDN, POCSAG and FM.
++#  D-Star, DMR simplex, System Fusion, P25, NXDN, M17, POCSAG and FM.
+ [page call]
+ banner
+ text "$src"   x=16 y=122 size=M color=ink   fit=100%-32

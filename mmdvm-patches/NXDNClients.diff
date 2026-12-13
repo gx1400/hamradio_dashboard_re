@@ -1,0 +1,140 @@
+diff --git a/NXDNGateway/APRSWriter.cpp b/NXDNGateway/APRSWriter.cpp
+index ef6f9a9..9d612c0 100644
+--- a/NXDNGateway/APRSWriter.cpp
++++ b/NXDNGateway/APRSWriter.cpp
+@@ -74,7 +74,7 @@ m_sentLongitude(0.0)
+ 
+ 	if (!suffix.empty()) {
+ 		m_callsign.append("-");
+-		m_callsign.append(suffix.substr(0U, 1U));
++		m_callsign.append(suffix.substr(0U, 2U));
+ 	}
+ }
+ 
+@@ -246,14 +246,15 @@ void CAPRSWriter::sendIdFrameFixed()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::sprintf(output, "%s>APDG04,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n",
++	::sprintf(output, "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (m_latitude < 0.0F)  ? 'S' : 'N', symbol[0],
+ 		lon, (m_longitude < 0.0F) ? 'W' : 'E', symbol[1],
+-		float(m_height) * 3.28F, band, desc);
++		float(m_height) * 3.28F, band, desc,
++		m_callsign.c_str());
+ 
+ 	write(output);
+ }
+@@ -443,10 +444,10 @@ void CAPRSWriter::sendIdFrameMobile()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (rawLatitude < 0.0)  ? 'S' : 'N', symbol[0],
+ 		lon, (rawLongitude < 0.0) ? 'W' : 'E', symbol[1]);
+@@ -467,7 +468,7 @@ void CAPRSWriter::sendIdFrameMobile()
+ 	if (m_fixAltitudeValid)
+ 		::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "/A=%06.0f", m_fixAltitude * 3.28084);
+ 
+-	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n", band, desc);
++	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n", band, desc, m_callsign.c_str());
+ 
+ 	write(output);
+ }
+diff --git a/NXDNGateway/GPSHandler.cpp b/NXDNGateway/GPSHandler.cpp
+index 63663c3..d70be76 100644
+--- a/NXDNGateway/GPSHandler.cpp
++++ b/NXDNGateway/GPSHandler.cpp
+@@ -132,7 +132,7 @@ bool CGPSHandler::processIcom()
+ 	std::string source = m_source;
+ 	if (!m_suffix.empty()) {
+ 		source.append("-");
+-		source.append(m_suffix.substr(0U, 1U));
++		source.append(m_suffix.substr(0U, 2U));
+ 	}
+ 
+ 	char output[300U];
+@@ -234,7 +234,7 @@ bool CGPSHandler::processKenwood()
+ 	std::string source = m_source;
+ 	if (!m_suffix.empty()) {
+ 		source.append("-");
+-		source.append(m_suffix.substr(0U, 1U));
++		source.append(m_suffix.substr(0U, 2U));
+ 	}
+ 
+ 	char output[300U];
+diff --git a/NXDNGateway/Makefile b/NXDNGateway/Makefile
+index 07aae6f..ca45f53 100644
+--- a/NXDNGateway/Makefile
++++ b/NXDNGateway/Makefile
+@@ -2,12 +2,12 @@ CC      = cc
+ CXX     = c++
+ 
+ # Use the following CFLAGS and LIBS if you don't want to use gpsd.
+-CFLAGS  = -g -O3 -Wall -std=c++17 -Wno-psabi -MMD -MD -pthread
+-LIBS    = -lpthread -lmosquitto
++#NOGPSD CFLAGS  = -g -O3 -Wall -std=c++17 -Wno-psabi -MMD -MD -pthread
++#NOGPSD LIBS    = -lpthread -lmosquitto
+ 
+ # Use the following CFLAGS and LIBS if you do want to use gpsd.
+-#CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++17 -Wno-psabi -MMD -MD -pthread
+-#LIBS    = -lpthread -lgps -lmosquitto
++CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++17 -Wno-psabi -MMD -MD -pthread
++LIBS    = -lpthread -lgps -lmosquitto
+ 
+ LDFLAGS = -g
+ 
+diff --git a/NXDNGateway/NXDNGateway.cpp b/NXDNGateway/NXDNGateway.cpp
+index f78cd5a..2055830 100644
+--- a/NXDNGateway/NXDNGateway.cpp
++++ b/NXDNGateway/NXDNGateway.cpp
+@@ -620,11 +620,12 @@ void CNXDNGateway::createGPS()
+ 		return;
+ 
+ 	std::string callsign  = m_conf.getCallsign();
+-	std::string rptSuffix = m_conf.getSuffix();
+ 	std::string suffix    = m_conf.getAPRSSuffix();
+ 	bool debug            = m_conf.getDebug();
+ 
+-	m_writer = new CAPRSWriter(callsign, rptSuffix, debug);
++	// WPSD: the beacon's SSID is [APRS] Suffix, as the positions passed on
++	// from radios use; [General] Suffix stays out of APRS.
++	m_writer = new CAPRSWriter(callsign, suffix, debug);
+ 
+ 	unsigned int txFrequency = m_conf.getTxFrequency();
+ 	unsigned int rxFrequency = m_conf.getRxFrequency();
+diff --git a/NXDNGateway/Version.h b/NXDNGateway/Version.h
+index 7800ce5..8647116 100644
+--- a/NXDNGateway/Version.h
++++ b/NXDNGateway/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20261028";
++const char* VERSION = "20261028_WPSD";
+ 
+ #endif
+diff --git a/NXDNParrot/Version.h b/NXDNParrot/Version.h
+index dba28cd..4c6381c 100644
+--- a/NXDNParrot/Version.h
++++ b/NXDNParrot/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20260215";
++const char* VERSION = "20260215_WPSD";
+ 
+ #endif

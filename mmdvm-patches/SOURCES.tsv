@@ -1,0 +1,18 @@
+name	url	commit	diff	build
+MMDVM-Host	https://github.com/g4klx/MMDVM-Host	84afb18238186f0e2091f9e4556d020ec5e8fadd	MMDVM-Host.diff	make
+DMRGateway	https://github.com/g4klx/DMRGateway	dba831cc441d77b4e9743d198ce3971543b18f66	DMRGateway.diff	make
+YSFClients	https://github.com/g4klx/YSFClients	b709e418f21000ebbad0b9599ff0158a7b216137	YSFClients.diff	make
+P25Clients	https://github.com/g4klx/P25Clients	9893f49d3597863e6143216bb573e9f773e051f7	P25Clients.diff	make
+NXDNClients	https://github.com/g4klx/NXDNClients	4286c0a89d2665b4256eab3507ae38d30fa642fc	NXDNClients.diff	make
+M17Gateway	https://github.com/M17-Project/M17Gateway	fffe8050d7d7d379f478f99667fd0f0720b6bc1a	M17Gateway.diff	make
+DAPNETGateway	https://github.com/g4klx/DAPNETGateway	d4ecd4037fa15ef6f655416ea549bf1ab766b7f0	DAPNETGateway.diff	make
+APRSGateway	https://github.com/g4klx/APRSGateway	1421dbee7dbe317210b33c4203f71472bf016fc3	APRSGateway.diff	make
+DStarGateway	https://github.com/g4klx/DStarGateway	03b16eaac33afcbff691edc3cbc64af5f589f9c7	DStarGateway.diff	make USE_GPSD=1
+MMDVM-CrossMode	https://github.com/g4klx/MMDVM-CrossMode	afdbbea23abee91072c9effdc20c1d234e0501e3	MMDVM-CrossMode.diff	make
+wpsd-vocoder			wpsd-vocoder.tar.gz	make deps all
+mbelib-neo	https://github.com/arancormonk/mbelib-neo.git	75544c965ea08a7dec6d69451fe2c1e19d2b1b9a	mbelib-neo.diff	built into wpsd-vocoder
+pffft	https://github.com/arancormonk/pffft.git	80b9c0139c91b684579115f482f90db97abffdb2		built into wpsd-vocoder
+codec2	https://github.com/drowe67/codec2.git	06d4c11e699b0351765f10398abb4f663a984f36		built into wpsd-vocoder
+ArduiPi_OLED			ArduiPi_OLED.tar.gz	make clean all
+WiringPi	https://github.com/WiringPi/WiringPi.git	31f49ecdf7865c10483a91994aa51f73a7c656aa		v3.20: make -C wiringPi; make -C devLib
+Display-Driver	https://github.com/g4klx/Display-Driver	478ba9110fbdf4b8dd2598de4b4a0b5c6e61e9f2	Display-Driver.diff	make CFLAGS=-g -O3 -Wall -std=c++11 -MMD -MD -pthread -DUSE_OLED -DUSE_HD44780 -DUSE_PCF8574_DISPLAY -I../ArduiPi_OLED -I../WiringPi/wiringPi -I../WiringPi/devLib LIBS=../ArduiPi_OLED/libArduiPi_OLED.a -L../WiringPi/wiringPi -L../WiringPi/devLib -lwiringPi -lwiringPiDev -lpthread -lutil -lmosquitto LDFLAGS=-g -Wl,-rpath,/opt/wpsd/lib -Wl,--as-needed

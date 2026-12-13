@@ -22,6 +22,14 @@ behavior — as a learning exercise in security research and Ghidra workflow.
   config line, observed strings) appear where they aid understanding. Function
   **names and addresses** are listed so other researchers can reproduce the
   findings in their **own** Ghidra against their **own** copy of the image.
+- **One deliberate exception — [`mmdvm-patches/`](mmdvm-patches/).** The MMDVM
+  radio stack (MMDVMHost, the mode gateways, the cross-mode transcoder, the OLED
+  driver, the codec libs) is **open source, GPL-2.0**. WPSD ships its source
+  modifications as `.diff` files on-device (`/opt/wpsd/share/sources/`) for GPL
+  compliance. Those GPL diffs are re-hosted, unmodified, in `mmdvm-patches/` with
+  provenance and licensing — GPL explicitly permits redistributing source. This
+  is **not** vendor proprietary code and is distinct from the exclusions above;
+  see `docs/32 - MMDVM Upstream Patches.md`.
 - **Not affiliated** with the vendor. All trademarks belong to their owners. The
   underlying MMDVM radio stack is largely open source (GPL); this study concerns
   the proprietary control-plane layered on top.

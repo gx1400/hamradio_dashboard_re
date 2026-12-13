@@ -1,0 +1,234 @@
+diff --git a/DGIdGateway/APRSWriter.cpp b/DGIdGateway/APRSWriter.cpp
+index a7c31c8..2534e59 100644
+--- a/DGIdGateway/APRSWriter.cpp
++++ b/DGIdGateway/APRSWriter.cpp
+@@ -76,7 +76,7 @@ m_sentLongitude(0.0)
+ 
+ 	if (!rptSuffix.empty()) {
+ 		m_callsign.append("-");
+-		m_callsign.append(rptSuffix.substr(0U, 1U));
++		m_callsign.append(rptSuffix.substr(0U, 2U));
+ 	}
+ }
+ 
+@@ -138,7 +138,7 @@ void CAPRSWriter::write(const unsigned char* source, const char* type, unsigned
+ 
+ 	if (!m_suffix.empty()) {
+ 		::strcat(callsign, "-");
+-		::strcat(callsign, m_suffix.substr(0U, 1U).c_str());
++		::strcat(callsign, m_suffix.substr(0U, 2U).c_str());
+ 	}
+ 
+ 	double tempLat = ::fabs(fLatitude);
+@@ -305,14 +305,15 @@ void CAPRSWriter::sendIdFrameFixed()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::sprintf(output, "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n",
++	::sprintf(output, "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (m_latitude < 0.0F)  ? 'S' : 'N', symbol[0],
+ 		lon, (m_longitude < 0.0F) ? 'W' : 'E', symbol[1],
+-		float(m_height) * 3.28F, band, desc);
++		float(m_height) * 3.28F, band, desc,
++		m_callsign.c_str());
+ 
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", output);
+@@ -505,10 +506,10 @@ void CAPRSWriter::sendIdFrameMobile()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (rawLatitude < 0.0)  ? 'S' : 'N', symbol[0],
+ 		lon, (rawLongitude < 0.0) ? 'W' : 'E', symbol[1]);
+@@ -529,7 +530,7 @@ void CAPRSWriter::sendIdFrameMobile()
+ 	if (m_fixAltitudeValid)
+ 		::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "/A=%06.0f", m_fixAltitude * 3.28084);
+ 
+-	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n", band, desc);
++	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n", band, desc, m_callsign.c_str());
+ 
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", output);
+diff --git a/DGIdGateway/DGIdGateway.cpp b/DGIdGateway/DGIdGateway.cpp
+index 758c26f..078b461 100644
+--- a/DGIdGateway/DGIdGateway.cpp
++++ b/DGIdGateway/DGIdGateway.cpp
+@@ -756,7 +756,9 @@ void CDGIdGateway::createGPS()
+ 	std::string suffix  = m_conf.getAPRSSuffix();
+ 	bool debug          = m_conf.getDebug();
+ 
+-	m_writer = new CAPRSWriter(m_callsign, m_suffix, suffix, debug);
++	// WPSD: the beacon's SSID is [APRS] Suffix, as the positions passed on
++	// from radios use; [General] Suffix stays out of APRS.
++	m_writer = new CAPRSWriter(m_callsign, suffix, suffix, debug);
+ 
+ 	unsigned int txFrequency = m_conf.getTxFrequency();
+ 	unsigned int rxFrequency = m_conf.getRxFrequency();
+diff --git a/DGIdGateway/Makefile b/DGIdGateway/Makefile
+index d2e803b..d3e66ec 100644
+--- a/DGIdGateway/Makefile
++++ b/DGIdGateway/Makefile
+@@ -2,12 +2,12 @@ CC      = cc
+ CXX     = c++
+ 
+ # Use the following CFLAGS and LIBS if you don't want to use gpsd.
+-CFLAGS  = -g -O3 -Wall -std=c++17 -Wno-psabi -MMD -MD -pthread
+-LIBS    = -lm -lpthread -lmosquitto
++#NOGPSD CFLAGS  = -g -O3 -Wall -std=c++17 -Wno-psabi -MMD -MD -pthread
++#NOGPSD LIBS    = -lm -lpthread -lmosquitto
+ 
+ # Use the following CFLAGS and LIBS if you do want to use gpsd.
+-#CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++17 -Wno-psabi -MMD -MD -pthread
+-#LIBS    = -lm -lpthread -lgps -lmosquitto
++CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++17 -Wno-psabi -MMD -MD -pthread
++LIBS    = -lm -lpthread -lgps -lmosquitto
+ 
+ LDFLAGS = -g
+ 
+diff --git a/DGIdGateway/Version.h b/DGIdGateway/Version.h
+index cf92b35..bfe40a6 100644
+--- a/DGIdGateway/Version.h
++++ b/DGIdGateway/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20261028";
++const char* VERSION = "20261028_WPSD";
+ 
+ #endif
+diff --git a/YSFGateway/APRSWriter.cpp b/YSFGateway/APRSWriter.cpp
+index 4d5fbdf..d6113c5 100644
+--- a/YSFGateway/APRSWriter.cpp
++++ b/YSFGateway/APRSWriter.cpp
+@@ -76,7 +76,7 @@ m_sentLongitude(0.0)
+ 
+ 	if (!rptSuffix.empty()) {
+ 		m_callsign.append("-");
+-		m_callsign.append(rptSuffix.substr(0U, 1U));
++		m_callsign.append(rptSuffix.substr(0U, 2U));
+ 	}
+ }
+ 
+@@ -138,7 +138,7 @@ void CAPRSWriter::write(const unsigned char* source, const char* type, unsigned
+ 
+ 	if (!m_suffix.empty()) {
+ 		::strcat(callsign, "-");
+-		::strcat(callsign, m_suffix.substr(0U, 1U).c_str());
++		::strcat(callsign, m_suffix.substr(0U, 2U).c_str());
+ 	}
+ 
+ 	double tempLat = ::fabs(fLatitude);
+@@ -305,14 +305,15 @@ void CAPRSWriter::sendIdFrameFixed()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::sprintf(output, "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n",
++	::sprintf(output, "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (m_latitude < 0.0F)  ? 'S' : 'N', symbol[0],
+ 		lon, (m_longitude < 0.0F) ? 'W' : 'E', symbol[1],
+-		float(m_height) * 3.28F, band, desc);
++		float(m_height) * 3.28F, band, desc,
++		m_callsign.c_str());
+ 
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", output);
+@@ -505,10 +506,10 @@ void CAPRSWriter::sendIdFrameMobile()
+                 server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (rawLatitude < 0.0)  ? 'S' : 'N', symbol[0],
+ 		lon, (rawLongitude < 0.0) ? 'W' : 'E', symbol[1]);
+@@ -529,7 +530,7 @@ void CAPRSWriter::sendIdFrameMobile()
+ 	if (m_fixAltitudeValid)
+ 		::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "/A=%06.0f", m_fixAltitude * 3.28084);
+ 
+-	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n", band, desc);
++	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n", band, desc, m_callsign.c_str());
+ 
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", output);
+diff --git a/YSFGateway/Makefile b/YSFGateway/Makefile
+index 9f012d1..55fcced 100644
+--- a/YSFGateway/Makefile
++++ b/YSFGateway/Makefile
+@@ -2,12 +2,12 @@ CC      = cc
+ CXX     = c++
+ 
+ # Use the following CFLAGS and LIBS if you don't want to use gpsd.
+-CFLAGS  = -g -O3 -Wall -std=c++17 -Wno-psabi -MMD -MD -pthread
+-LIBS    = -lm -lpthread -lmosquitto
++#NOGPSD CFLAGS  = -g -O3 -Wall -std=c++17 -Wno-psabi -MMD -MD -pthread
++#NOGPSD LIBS    = -lm -lpthread -lmosquitto
+ 
+ # Use the following CFLAGS and LIBS if you do want to use gpsd.
+-#CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++17 -Wno-psabi -MMD -MD -pthread
+-#LIBS    = -lm -lpthread -lgps -lmosquitto
++CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++17 -Wno-psabi -MMD -MD -pthread
++LIBS    = -lm -lpthread -lgps -lmosquitto
+ 
+ LDFLAGS = -g
+ 
+diff --git a/YSFGateway/Version.h b/YSFGateway/Version.h
+index cf92b35..bfe40a6 100644
+--- a/YSFGateway/Version.h
++++ b/YSFGateway/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20261028";
++const char* VERSION = "20261028_WPSD";
+ 
+ #endif
+diff --git a/YSFGateway/YSFGateway.cpp b/YSFGateway/YSFGateway.cpp
+index df6db60..b5efb3d 100644
+--- a/YSFGateway/YSFGateway.cpp
++++ b/YSFGateway/YSFGateway.cpp
+@@ -492,7 +492,9 @@ void CYSFGateway::createGPS()
+ 	std::string suffix  = m_conf.getAPRSSuffix();
+ 	bool debug          = m_conf.getDebug();
+ 
+-	m_writer = new CAPRSWriter(m_callsign, m_suffix, suffix, debug);
++	// WPSD: the beacon's SSID is [APRS] Suffix, as the positions passed on
++	// from radios use; [General] Suffix stays the Wires-X node's.
++	m_writer = new CAPRSWriter(m_callsign, suffix, suffix, debug);
+ 
+ 	unsigned int txFrequency = m_conf.getTxFrequency();
+ 	unsigned int rxFrequency = m_conf.getRxFrequency();
+diff --git a/YSFParrot/Version.h b/YSFParrot/Version.h
+index 4f910ad..64e148c 100644
+--- a/YSFParrot/Version.h
++++ b/YSFParrot/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20260217";
++const char* VERSION = "20260217_WPSD";
+ 
+ #endif

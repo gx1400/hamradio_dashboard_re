@@ -1,0 +1,1709 @@
+diff --git a/APRSWriter.cpp b/APRSWriter.cpp
+index 2ce7477..47a3af1 100644
+--- a/APRSWriter.cpp
++++ b/APRSWriter.cpp
+@@ -24,6 +24,13 @@
+ #include <cstring>
+ #include <cmath>
+ 
++#include "MQTTConnection.h"
++
++// WPSD: APRSGateway takes APRS from the gateways over MQTT
++// (aprs-gateway/aprs), as the G4KLX gateways send it; it no longer
++// listens on UDP, so packets sent there went nowhere.
++extern CMQTTConnection* m_mqtt;
++
+ #if defined(USE_GPSD)
+ // Mobile beacon timing, as in the gpsd support of G4KLX's gateways
+ const unsigned int MOBILE_MIN_INTERVAL_SECS = 60U;
+@@ -126,11 +133,7 @@ bool CAPRSWriter::open()
+ 	if (m_gpsdEnabled && !connectGPSD())
+ 		m_gpsdTimer.start();
+ #endif
+-	bool ret = m_aprsSocket.open(m_aprsAddr);
+-	if (!ret)
+-		return false;
+-
+-	LogMessage("Opened connection to the APRS Gateway");
++	LogMessage("Sending APRS to the APRS Gateway over MQTT");
+ 
+ 	m_idTimer.setTimeout(60U);
+ 	m_idTimer.start();
+@@ -145,7 +148,8 @@ void CAPRSWriter::write(const char* data)
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", data);
+ 
+-	m_aprsSocket.write((unsigned char*)data, (unsigned int)::strlen(data), m_aprsAddr, m_aprsAddrLen);
++	if (m_mqtt != nullptr)
++		m_mqtt->publish("aprs-gateway/aprs", data);
+ }
+ 
+ void CAPRSWriter::clock(unsigned int ms)
+@@ -201,7 +205,6 @@ void CAPRSWriter::clock(unsigned int ms)
+ 
+ void CAPRSWriter::close()
+ {
+-	m_aprsSocket.close();
+ 
+ #if defined(USE_GPSD)
+ 	if (m_gpsdEnabled && m_gpsdConnected) {
+@@ -265,14 +268,15 @@ void CAPRSWriter::sendIdFrameFixed()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::sprintf(output, "%s>APDG17,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n",
++	::sprintf(output, "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (m_latitude < 0.0F)  ? 'S' : 'N', symbol[0],
+ 		lon, (m_longitude < 0.0F) ? 'W' : 'E', symbol[1],
+-		float(m_height) * 3.28F, band, desc);
++		float(m_height) * 3.28F, band, desc,
++		m_callsign.c_str());
+ 
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", output);
+@@ -464,10 +468,10 @@ void CAPRSWriter::sendIdFrameMobile()
+                 server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (rawLatitude < 0.0)  ? 'S' : 'N', symbol[0],
+ 		lon, (rawLongitude < 0.0) ? 'W' : 'E', symbol[1]);
+@@ -488,7 +492,7 @@ void CAPRSWriter::sendIdFrameMobile()
+ 	if (m_fixAltitudeValid)
+ 		::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "/A=%06.0f", m_fixAltitude * 3.28084);
+ 
+-	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n", band, desc);
++	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n", band, desc, m_callsign.c_str());
+ 
+ 	write(output);
+ }
+diff --git a/Conf.cpp b/Conf.cpp
+index 5b7c946..229a163 100644
+--- a/Conf.cpp
++++ b/Conf.cpp
+@@ -34,6 +34,7 @@ enum class SECTION {
+ 	GENERAL,
+ 	INFO,
+ 	LOG,
++	MQTT,
+ 	APRS,
+ 	GPSD,
+ 	VOICE,
+@@ -60,10 +61,14 @@ m_height(0),
+ m_name(),
+ m_description(),
+ m_logDisplayLevel(0U),
+-m_logFileLevel(0U),
+-m_logFilePath(),
+-m_logFileRoot(),
+-m_logFileRotate(true),
++m_logMQTTLevel(0U),
++m_mqttAddress("127.0.0.1"),
++m_mqttPort(1883U),
++m_mqttKeepalive(60U),
++m_mqttName("m17-gateway"),
++m_mqttAuthEnabled(false),
++m_mqttUsername(),
++m_mqttPassword(),
+ m_aprsEnabled(false),
+ m_aprsAddress("127.0.0.1"),
+ m_aprsPort(8673U),
+@@ -85,8 +90,7 @@ m_networkHangTime(60U),
+ m_networkStartup(),
+ m_networkRevert(false),
+ m_networkDebug(false),
+-m_remoteCommandsEnabled(false),
+-m_remoteCommandsPort(6076U)
++m_remoteCommandsEnabled(false)
+ {
+ }
+ 
+@@ -116,6 +120,8 @@ bool CConf::read()
+ 				section = SECTION::INFO;
+ 			else if (::strncmp(buffer, "[Log]", 5U) == 0)
+ 				section = SECTION::LOG;
++			else if (::strncmp(buffer, "[MQTT]", 6U) == 0)
++				section = SECTION::MQTT;
+ 			else if (::strncmp(buffer, "[APRS]", 6U) == 0)
+ 				section = SECTION::APRS;
+ 			else if (::strncmp(buffer, "[GPSD]", 6U) == 0)
+@@ -211,16 +217,25 @@ bool CConf::read()
+ 			else if (::strcmp(key, "Description") == 0)
+ 				m_description = value;
+ 		} else if (section == SECTION::LOG) {
+-			if (::strcmp(key, "FilePath") == 0)
+-				m_logFilePath = value;
+-			else if (::strcmp(key, "FileRoot") == 0)
+-				m_logFileRoot = value;
+-			else if (::strcmp(key, "FileLevel") == 0)
+-				m_logFileLevel = (unsigned int)::atoi(value);
+-			else if (::strcmp(key, "DisplayLevel") == 0)
++			if (::strcmp(key, "DisplayLevel") == 0)
+ 				m_logDisplayLevel = (unsigned int)::atoi(value);
+-			else if (::strcmp(key, "FileRotate") == 0)
+-				m_logFileRotate = ::atoi(value) ==  1;
++			else if (::strcmp(key, "MQTTLevel") == 0)
++				m_logMQTTLevel = (unsigned int)::atoi(value);
++		} else if (section == SECTION::MQTT) {
++			if (::strcmp(key, "Address") == 0)
++				m_mqttAddress = value;
++			else if (::strcmp(key, "Port") == 0)
++				m_mqttPort = (unsigned short)::atoi(value);
++			else if (::strcmp(key, "Keepalive") == 0)
++				m_mqttKeepalive = (unsigned int)::atoi(value);
++			else if (::strcmp(key, "Name") == 0)
++				m_mqttName = value;
++			else if (::strcmp(key, "Auth") == 0)
++				m_mqttAuthEnabled = ::atoi(value) == 1;
++			else if (::strcmp(key, "Username") == 0)
++				m_mqttUsername = value;
++			else if (::strcmp(key, "Password") == 0)
++				m_mqttPassword = value;
+ 		} else if (section == SECTION::APRS) {
+ 			if (::strcmp(key, "Enable") == 0)
+ 				m_aprsEnabled = ::atoi(value) == 1;
+@@ -270,8 +285,6 @@ bool CConf::read()
+ 		} else if (section == SECTION::REMOTE_COMMANDS) {
+ 			if (::strcmp(key, "Enable") == 0)
+ 				m_remoteCommandsEnabled = ::atoi(value) == 1;
+-			else if (::strcmp(key, "Port") == 0)
+-				m_remoteCommandsPort = (unsigned short)::atoi(value);
+ 		}
+ 	}
+ 
+@@ -365,24 +378,44 @@ unsigned int CConf::getLogDisplayLevel() const
+ 	return m_logDisplayLevel;
+ }
+ 
+-unsigned int CConf::getLogFileLevel() const
++unsigned int CConf::getLogMQTTLevel() const
++{
++	return m_logMQTTLevel;
++}
++
++std::string CConf::getMQTTAddress() const
++{
++	return m_mqttAddress;
++}
++
++unsigned short CConf::getMQTTPort() const
+ {
+-	return m_logFileLevel;
++	return m_mqttPort;
+ }
+ 
+-std::string CConf::getLogFilePath() const
++unsigned int CConf::getMQTTKeepalive() const
+ {
+-	return m_logFilePath;
++	return m_mqttKeepalive;
+ }
+ 
+-std::string CConf::getLogFileRoot() const
++std::string CConf::getMQTTName() const
+ {
+-	return m_logFileRoot;
++	return m_mqttName;
+ }
+ 
+-bool CConf::getLogFileRotate() const
++bool CConf::getMQTTAuthEnabled() const
+ {
+-	return m_logFileRotate;
++	return m_mqttAuthEnabled;
++}
++
++std::string CConf::getMQTTUsername() const
++{
++	return m_mqttUsername;
++}
++
++std::string CConf::getMQTTPassword() const
++{
++	return m_mqttPassword;
+ }
+ 
+ bool CConf::getAPRSEnabled() const
+@@ -495,7 +528,3 @@ bool CConf::getRemoteCommandsEnabled() const
+ 	return m_remoteCommandsEnabled;
+ }
+ 
+-unsigned short CConf::getRemoteCommandsPort() const
+-{
+-	return m_remoteCommandsPort;
+-}
+diff --git a/Conf.h b/Conf.h
+index b31cf70..9524aa4 100644
+--- a/Conf.h
++++ b/Conf.h
+@@ -52,10 +52,16 @@ public:
+ 
+ 	// The Log section
+ 	unsigned int getLogDisplayLevel() const;
+-	unsigned int getLogFileLevel() const;
+-	std::string  getLogFilePath() const;
+-	std::string  getLogFileRoot() const;
+-	bool         getLogFileRotate() const;
++	unsigned int getLogMQTTLevel() const;
++
++	// The MQTT section
++	std::string    getMQTTAddress() const;
++	unsigned short getMQTTPort() const;
++	unsigned int   getMQTTKeepalive() const;
++	std::string    getMQTTName() const;
++	bool           getMQTTAuthEnabled() const;
++	std::string    getMQTTUsername() const;
++	std::string    getMQTTPassword() const;
+ 
+ 	// The APRS section
+ 	bool         getAPRSEnabled() const;
+@@ -88,7 +94,6 @@ public:
+ 
+ 	// The Remote Commands section
+ 	bool           getRemoteCommandsEnabled() const;
+-	unsigned short getRemoteCommandsPort() const;
+ 
+ private:
+ 	std::string  m_file;
+@@ -111,10 +116,15 @@ private:
+ 	std::string  m_description;
+ 
+ 	unsigned int m_logDisplayLevel;
+-	unsigned int m_logFileLevel;
+-	std::string  m_logFilePath;
+-	std::string  m_logFileRoot;
+-	bool         m_logFileRotate;
++	unsigned int m_logMQTTLevel;
++
++	std::string    m_mqttAddress;
++	unsigned short m_mqttPort;
++	unsigned int   m_mqttKeepalive;
++	std::string    m_mqttName;
++	bool           m_mqttAuthEnabled;
++	std::string    m_mqttUsername;
++	std::string    m_mqttPassword;
+ 
+ 	bool         m_aprsEnabled;
+ 	std::string  m_aprsAddress;
+@@ -142,7 +152,6 @@ private:
+ 	bool           m_networkDebug;
+ 
+ 	bool           m_remoteCommandsEnabled;
+-	unsigned short m_remoteCommandsPort;
+ };
+ 
+ #endif
+diff --git a/GPSHandler.cpp b/GPSHandler.cpp
+index cb25f9b..fdef2d6 100644
+--- a/GPSHandler.cpp
++++ b/GPSHandler.cpp
+@@ -28,12 +28,12 @@
+ #include <cmath>
+ 
+ 
+-const float INVALID_GPS_DATA = 999.0F;
+-
+ CGPSHandler::CGPSHandler(const std::string& callsign, const std::string& suffix, CAPRSWriter* writer) :
+ m_callsign(callsign),
+ m_writer(writer),
+-m_suffix(suffix)
++m_suffix(suffix),
++m_streamId(0xFFFFFFFFU),
++m_sent(false)
+ {
+ 	assert(!callsign.empty());
+ 	assert(writer != nullptr);
+@@ -49,21 +49,52 @@ CGPSHandler::~CGPSHandler()
+ {
+ }
+ 
+-void CGPSHandler::process(const CM17LSF& lsf)
++// WPSD: the M17 GNSS layout (data source and station type, validity
++// flags, 24-bit latitude and longitude), as the M17 Project's MMDVMHost
++// reads it. A radio sends its position in every link setup of a
++// transmission, so it goes to APRS once per transmission (stream ID), as
++// YSFGateway sends a Fusion radio's. The station is the radio's callsign
++// with this gateway's APRS SSID, as YSFGateway's is.
++void CGPSHandler::process(const CM17LSF& lsf, unsigned int streamId)
+ {
+-	unsigned char encType = lsf.getEncryptionType();
+-	if (encType != M17_ENCRYPTION_TYPE_NONE)
++	if (m_sent && (streamId == m_streamId))
++		return;
++
++	if (streamId != m_streamId) {
++		m_streamId = streamId;
++		m_sent     = false;
++	}
++
++	if (lsf.getEncryptionType() != M17_ENCRYPTION_TYPE_NONE)
+ 		return;
+ 
+-	unsigned char encSubType = lsf.getEncryptionSubType();
+-	if (encSubType != M17_ENCRYPTION_SUB_TYPE_GPS)
++	if (lsf.getEncryptionSubType() != M17_ENCRYPTION_SUB_TYPE_GPS)
+ 		return;
+ 
+ 	unsigned char meta[M17_META_LENGTH_BYTES];
+ 	lsf.getMeta(meta);
+ 
++	// Validity: 0x08 latitude and longitude, 0x04 altitude, 0x02 speed and
++	// bearing, 0x01 radius. The older layout has none, so it isn't sent.
++	unsigned char validity = (meta[1U] >> 4) & 0x0FU;
++	if ((validity & 0x08U) == 0x00U)
++		return;
++
++	m_sent = true;
++
++	unsigned char dataSource  = (meta[0U] >> 4) & 0x0FU;
++	unsigned char stationType = meta[0U] & 0x0FU;
++
++	// Signed 24-bit fractions of 90 and 180 degrees
++	int32_t lat = int32_t(uint32_t(meta[3U]) << 24 | uint32_t(meta[4U]) << 16 | uint32_t(meta[5U]) << 8) >> 8;
++	int32_t lon = int32_t(uint32_t(meta[6U]) << 24 | uint32_t(meta[7U]) << 16 | uint32_t(meta[8U]) << 8) >> 8;
++	double latitude  = double(lat) / 8388607.0 * 90.0;
++	double longitude = double(lon) / 8388607.0 * 180.0;
++	if ((latitude < -90.0) || (latitude > 90.0) || (longitude < -180.0) || (longitude > 180.0))
++		return;
++
+ 	std::string text;
+-	switch (meta[0U]) {
++	switch (dataSource) {
+ 		case M17_GPS_CLIENT_M17CLIENT:
+ 			text = "M17 Client via MMDVM";
+ 			break;
+@@ -75,65 +106,61 @@ void CGPSHandler::process(const CM17LSF& lsf)
+ 			break;
+ 	}
+ 
+-	char sym1, sym2;
+-	switch (meta[1U]) {
++	char symbol;
++	switch (stationType) {
+ 		case M17_GPS_TYPE_HANDHELD:
+-			sym1 = '/';
+-			sym2 = '[';
++			symbol = '[';
+ 			break;
+ 		case M17_GPS_TYPE_MOBILE:
+-			sym1 = '/';
+-			sym2 = '>';
++			symbol = '>';
+ 			break;
+ 		case M17_GPS_TYPE_FIXED:
+-			sym1 = '/';
+-			sym2 = 'y';
++			symbol = 'y';
+ 			break;
+ 		default:
+-			sym1 = '/';
+-			sym2 = 'I';
++			symbol = 'I';
+ 			break;
+ 	}
+ 
+-	float tempLat = float(meta[2U]) + float((meta[3U] << 8) + (meta[4U] << 0)) / 65535.0F;
+-	float tempLon = float(meta[5U]) + float((meta[6U] << 8) + (meta[7U] << 0)) / 65535.0F;
+-
+-	float latitude  = ::floor(tempLat);
+-	float longitude = ::floor(tempLon);
+-
+-	latitude  = (tempLat - latitude)  * 60.0F + latitude  * 100.0F;
+-	longitude = (tempLon - longitude) * 60.0F + longitude * 100.0F;
+-
+-	char north = 'N';
+-	if ((meta[8U] & 0x01U) == 0x01U) north = 'S';
+-
+-	char east = 'E';
+-	if ((meta[8U] & 0x02U) == 0x02U) east = 'W';
++	// The radio's callsign: up to its first character that isn't a letter
++	// or a digit (an M17 suffix such as " H" or "/P" is dropped)
++	std::string source = lsf.getSource();
++	source = source.substr(0U, source.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
++	if (source.empty())
++		return;
++	if (!m_suffix.empty())
++		source += "-" + m_suffix.substr(0U, 2U);
+ 
+-	float altitude = INVALID_GPS_DATA;
+-	if ((meta[8U] & 0x04U) == 0x04U)
+-		altitude = float((meta[9U] << 8) + (meta[10U] << 0)) - 1500.0F;
+-
+-	float speed = INVALID_GPS_DATA, track = INVALID_GPS_DATA;
+-	if ((meta[8U] & 0x08U) == 0x08U) {
+-		track = float((meta[11U] << 8) + (meta[12U] << 0));
+-		speed = float(meta[13U]);
+-	}
++	double absLat = std::fabs(latitude);
++	double absLon = std::fabs(longitude);
++	double aprsLat = std::floor(absLat) * 100.0 + (absLat - std::floor(absLat)) * 60.0;
++	double aprsLon = std::floor(absLon) * 100.0 + (absLon - std::floor(absLon)) * 60.0;
+ 
+ 	char output[300U];
+-	::sprintf(output, "%s>APDPRS,M17*,qAR,%s:!%07.2f%c%c%08.2f%c%c",
+-		lsf.getSource().c_str(), m_callsign.c_str(), latitude, north, sym1, longitude, east, sym2);
+-
+-	if (track != INVALID_GPS_DATA && speed != INVALID_GPS_DATA && speed > 0.0F)
+-		::sprintf(output + ::strlen(output), "%03.0f/%03.0f", track, speed);
++	::snprintf(output, sizeof(output), "%s>APCHP0,M17*,qAR,%s:!%07.2f%c/%08.2f%c%c",
++		source.c_str(), m_callsign.c_str(),
++		aprsLat, (latitude < 0.0) ? 'S' : 'N',
++		aprsLon, (longitude < 0.0) ? 'W' : 'E', symbol);
++
++	// Course and speed: degrees (360 for north, as APRS has it) and knots
++	// (sent in 0.5 km/h steps)
++	if ((validity & 0x02U) == 0x02U) {
++		unsigned int bearing = ((meta[1U] & 0x01U) << 8) | meta[2U];
++		float speed = float((meta[11U] << 4) | (meta[12U] >> 4)) / 2.0F / 1.852F;
++		if ((bearing <= 360U) && (speed > 0.0F))
++			::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "%03u/%03.0f", (bearing == 0U) ? 360U : bearing, speed);
++	}
+ 
+-	if (altitude != INVALID_GPS_DATA)
+-		::sprintf(output + ::strlen(output), "/A=%06.0f", altitude);
++	// Altitude in feet (sent in 0.5 m steps from -500 m)
++	if ((validity & 0x04U) == 0x04U) {
++		float altitude = float((meta[9U] << 8) | meta[10U]) / 2.0F - 500.0F;
++		::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), "/A=%06.0f", altitude * 3.28084F);
++	}
+ 
+-	::sprintf(output + ::strlen(output), " %s\r\n", text.c_str());
++	::snprintf(output + ::strlen(output), sizeof(output) - ::strlen(output), " %s\r\n", text.c_str());
+ 
++	LogMessage("M17, GNSS position from %s: %.6f, %.6f, to APRS as %s", lsf.getSource().c_str(), latitude, longitude, source.c_str());
+ 	LogDebug("APRS ==> %s", output);
+ 
+ 	m_writer->write(output);
+ }
+-
+diff --git a/GPSHandler.h b/GPSHandler.h
+index 0c8562f..8afb575 100644
+--- a/GPSHandler.h
++++ b/GPSHandler.h
+@@ -29,12 +29,14 @@ public:
+ 	CGPSHandler(const std::string& callsign, const std::string& suffix, CAPRSWriter* writer);
+ 	~CGPSHandler();
+ 
+-	void process(const CM17LSF& lsf);
++	void process(const CM17LSF& lsf, unsigned int streamId);
+ 
+ private:
+ 	std::string  m_callsign;
+ 	CAPRSWriter* m_writer;
+ 	std::string  m_suffix;
++	unsigned int m_streamId;
++	bool         m_sent;
+ };
+ 
+ #endif
+diff --git a/Log.cpp b/Log.cpp
+index 9aa2f96..fa4498b 100644
+--- a/Log.cpp
++++ b/Log.cpp
+@@ -1,5 +1,5 @@
+ /*
+- *   Copyright (C) 2015,2016,2020,2025 by Jonathan Naylor G4KLX
++ *   Copyright (C) 2015,2016,2020,2022,2023,2025,2026 by Jonathan Naylor G4KLX
+  *
+  *   This program is free software; you can redistribute it and/or modify
+  *   it under the terms of the GNU General Public License as published by
+@@ -17,6 +17,7 @@
+  */
+ 
+ #include "Log.h"
++#include "MQTTConnection.h"
+ 
+ #if defined(_WIN32) || defined(_WIN64)
+ #include <Windows.h>
+@@ -32,117 +33,27 @@
+ #include <cassert>
+ #include <cstring>
+ 
+-static unsigned int m_fileLevel = 2U;
+-static std::string m_filePath;
+-static std::string m_fileRoot;
+-static bool m_fileRotate = true;
++CMQTTConnection* m_mqtt = nullptr;
+ 
+-static FILE* m_fpLog = nullptr;
+-static bool m_daemon = false;
++static unsigned int m_mqttLevel = 2U;
+ 
+ static unsigned int m_displayLevel = 2U;
+ 
+-static struct tm m_tm;
+-
+ static char LEVELS[] = " DMIWEF";
+ 
+-static bool logOpenRotate()
+-{
+-	bool status = false;
+-	
+-	if (m_fileLevel == 0U)
+-		return true;
+-
+-	time_t now;
+-	::time(&now);
+-
+-	struct tm* tm = ::gmtime(&now);
+-
+-	if (tm->tm_mday == m_tm.tm_mday && tm->tm_mon == m_tm.tm_mon && tm->tm_year == m_tm.tm_year) {
+-		if (m_fpLog != nullptr)
+-		    return true;
+-	} else {
+-		if (m_fpLog != nullptr)
+-			::fclose(m_fpLog);
+-	}
+-
+-	char filename[200U];
+-#if defined(_WIN32) || defined(_WIN64)
+-	::sprintf(filename, "%s\\%s-%04d-%02d-%02d.log", m_filePath.c_str(), m_fileRoot.c_str(), tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+-#else
+-	::sprintf(filename, "%s/%s-%04d-%02d-%02d.log", m_filePath.c_str(), m_fileRoot.c_str(), tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+-#endif
+-
+-	if ((m_fpLog = ::fopen(filename, "a+t")) != nullptr) {
+-		status = true;
+-
+-#if !defined(_WIN32) && !defined(_WIN64)
+-		if (m_daemon)
+-			dup2(fileno(m_fpLog), fileno(stderr));
+-#endif
+-	}
+-	
+-	m_tm = *tm;
+-
+-	return status;
+-}
+-
+-static bool logOpenNoRotate()
+-{
+-	bool status = false;
+-
+-	if (m_fileLevel == 0U)
+-		return true;
+-
+-	if (m_fpLog != nullptr)
+-		return true;
+-
+-	char filename[200U];
+-#if defined(_WIN32) || defined(_WIN64)
+-	::sprintf(filename, "%s\\%s.log", m_filePath.c_str(), m_fileRoot.c_str());
+-#else
+-	::sprintf(filename, "%s/%s.log", m_filePath.c_str(), m_fileRoot.c_str());
+-#endif
+-
+-	if ((m_fpLog = ::fopen(filename, "a+t")) != nullptr) {
+-		status = true;
+-
+-#if !defined(_WIN32) && !defined(_WIN64)
+-		if (m_daemon)
+-			dup2(fileno(m_fpLog), fileno(stderr));
+-#endif
+-	}
+-
+-	return status;
+-}
+-
+-bool LogOpen()
++void LogInitialise(unsigned int displayLevel, unsigned int mqttLevel)
+ {
+-	if (m_fileRotate)
+-		return logOpenRotate();
+-	else
+-		return logOpenNoRotate();
+-}
+-
+-bool LogInitialise(bool daemon, const std::string& filePath, const std::string& fileRoot, unsigned int fileLevel, unsigned int displayLevel, bool rotate)
+-{
+-	m_filePath     = filePath;
+-	m_fileRoot     = fileRoot;
+-	m_fileLevel    = fileLevel;
++	m_mqttLevel    = mqttLevel;
+ 	m_displayLevel = displayLevel;
+-	m_daemon       = daemon;
+-	m_fileRotate   = rotate;
+-
+-	if (m_daemon)
+-		m_displayLevel = 0U;
+-
+-	return ::LogOpen();
+ }
+ 
+ void LogFinalise()
+ {
+-	if (m_fpLog != nullptr)
+-		::fclose(m_fpLog);
++	if (m_mqtt != nullptr) {
++		m_mqtt->close();
++		delete m_mqtt;
++		m_mqtt = nullptr;
++	}
+ }
+ 
+ void Log(unsigned int level, const char* fmt, ...)
+@@ -171,22 +82,26 @@ void Log(unsigned int level, const char* fmt, ...)
+ 
+ 	va_end(vl);
+ 
+-	if (level >= m_fileLevel && m_fileLevel != 0U) {
+-		bool ret = ::LogOpen();
+-		if (!ret)
+-			return;
+-
+-		::fprintf(m_fpLog, "%s\n", buffer);
+-		::fflush(m_fpLog);
+-	}
++	if (m_mqtt != nullptr && level >= m_mqttLevel && m_mqttLevel != 0U)
++		m_mqtt->publish("log", buffer);
+ 
+ 	if (level >= m_displayLevel && m_displayLevel != 0U) {
+ 		::fprintf(stdout, "%s\n", buffer);
+ 		::fflush(stdout);
+ 	}
+ 
+-	if (level == 6U) {		// Fatal
+-		::fclose(m_fpLog);
++	if (level == 6U)		// Fatal
+ 		exit(1);
++}
++
++void WriteJSON(const std::string& topLevel, nlohmann::json& json, bool retain)
++{
++	if (m_mqtt != nullptr) {
++		nlohmann::json top;
++
++		top[topLevel] = json;
++
++		m_mqtt->publish("json", top.dump(), retain);
+ 	}
+ }
++
+diff --git a/Log.h b/Log.h
+index ae95b60..dd5d2ce 100644
+--- a/Log.h
++++ b/Log.h
+@@ -1,5 +1,5 @@
+ /*
+- *   Copyright (C) 2015,2016,2020 by Jonathan Naylor G4KLX
++ *   Copyright (C) 2015,2016,2020,2022,2023,2026 by Jonathan Naylor G4KLX
+  *
+  *   This program is free software; you can redistribute it and/or modify
+  *   it under the terms of the GNU General Public License as published by
+@@ -21,6 +21,8 @@
+ 
+ #include <string>
+ 
++#include <nlohmann/json.hpp>
++
+ #define	LogDebug(fmt, ...)	Log(1U, fmt, ##__VA_ARGS__)
+ #define	LogMessage(fmt, ...)	Log(2U, fmt, ##__VA_ARGS__)
+ #define	LogInfo(fmt, ...)	Log(3U, fmt, ##__VA_ARGS__)
+@@ -30,7 +32,9 @@
+ 
+ extern void Log(unsigned int level, const char* fmt, ...);
+ 
+-extern bool LogInitialise(bool daemon, const std::string& filePath, const std::string& fileRoot, unsigned int fileLevel, unsigned int displayLevel, bool rotate);
++extern void LogInitialise(unsigned int displayLevel, unsigned int mqttLevel);
+ extern void LogFinalise();
+ 
++extern void WriteJSON(const std::string& topLevel, nlohmann::json& json, bool retain);
++
+ #endif
+diff --git a/M17Gateway.cpp b/M17Gateway.cpp
+index 62111b8..6f136fd 100644
+--- a/M17Gateway.cpp
++++ b/M17Gateway.cpp
+@@ -17,6 +17,7 @@
+ */
+ 
+ #include "M17Gateway.h"
++#include "MQTTConnection.h"
+ #include "RptNetwork.h"
+ #include "Reflectors.h"
+ #include "StopWatch.h"
+@@ -58,6 +59,12 @@ const char* DEFAULT_INI_FILE = "/etc/M17Gateway.ini";
+ #include <cstdarg>
+ #include <ctime>
+ #include <cstring>
++#include <cassert>
++
++// In Log.cpp
++extern CMQTTConnection* m_mqtt;
++
++static CM17Gateway* gateway = nullptr;
+ 
+ static bool m_killed = false;
+ static int  m_signal = 0;
+@@ -360,16 +367,6 @@ int CM17Gateway::run()
+ 	}
+ #endif
+ 
+-#if !defined(_WIN32) && !defined(_WIN64)
+-        ret = ::LogInitialise(m_daemon, m_conf.getLogFilePath(), m_conf.getLogFileRoot(), m_conf.getLogFileLevel(), m_conf.getLogDisplayLevel(), m_conf.getLogFileRotate());
+-#else
+-        ret = ::LogInitialise(false, m_conf.getLogFilePath(), m_conf.getLogFileRoot(), m_conf.getLogFileLevel(), m_conf.getLogDisplayLevel(), m_conf.getLogFileRotate());
+-#endif
+-	if (!ret) {
+-		::fprintf(stderr, "M17Gateway: unable to open the log file\n");
+-		return -1;
+-	}
+-
+ #if !defined(_WIN32) && !defined(_WIN64)
+ 	if (m_daemon) {
+ 		::close(STDIN_FILENO);
+@@ -377,6 +374,27 @@ int CM17Gateway::run()
+ 		::close(STDERR_FILENO);
+ 	}
+ #endif
++	::LogInitialise(m_conf.getLogDisplayLevel(), m_conf.getLogMQTTLevel());
++
++	// Remote commands arrive on the "command" topic, on the MQTT client's
++	// own thread: they are queued and carried out in the main loop.
++	gateway = this;
++
++	std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>> subscriptions;
++	if (m_conf.getRemoteCommandsEnabled())
++		subscriptions.push_back(std::make_pair("command", CM17Gateway::onCommand));
++
++	m_mqtt = new CMQTTConnection(m_conf.getMQTTAddress(), m_conf.getMQTTPort(), m_conf.getMQTTName(), m_conf.getMQTTAuthEnabled(), m_conf.getMQTTUsername(), m_conf.getMQTTPassword(), subscriptions, m_conf.getMQTTKeepalive());
++	ret = m_mqtt->open();
++	if (!ret) {
++		::LogFinalise();
++		return 1;
++	}
++
++	// The startup link is published as it happens: wait a moment for the
++	// broker, or it (and the startup messages) would go nowhere.
++	for (unsigned int i = 0U; i < 200U && !m_mqtt->isConnected(); i++)
++		CThread::sleep(10U);
+ 
+ 	createGPS();
+ 
+@@ -387,16 +405,6 @@ int CM17Gateway::run()
+ 
+ 	m_network = new CM17Network(m_conf.getCallsign(), m_conf.getSuffix(), m_conf.getNetworkLocalPort(), m_conf.getNetworkDebug());
+ 
+-	CUDPSocket* remoteSocket = nullptr;
+-	if (m_conf.getRemoteCommandsEnabled()) {
+-		remoteSocket = new CUDPSocket(m_conf.getRemoteCommandsPort());
+-		ret = remoteSocket->open();
+-		if (!ret) {
+-			delete remoteSocket;
+-			remoteSocket = nullptr;
+-		}
+-	}
+-
+ 	CReflectors reflectors(m_conf.getNetworkHosts1(), m_conf.getNetworkHosts2(), m_conf.getNetworkReloadTime());
+ 	reflectors.load();
+ 
+@@ -426,6 +434,15 @@ int CM17Gateway::run()
+ 	LogMessage("M17Gateway-%s is starting", VERSION);
+ 	LogMessage("Built %s %s (GitID #%.7s)", __TIME__, __DATE__, gitversion);
+ 
++	// WPSD: as the other gateways do, so the dashboard knows its links
++	// start over.
++	{
++		nlohmann::json json;
++		json["timestamp"] = CUtils::createTimestamp();
++		json["message"]   = "M17Gateway is starting";
++		WriteJSON("status", json, false);
++	}
++
+ 	std::vector<std::string> rfDrop = m_conf.getRFDrop();
+ 
+ 	std::string startupReflector = m_conf.getNetworkStartup();
+@@ -445,6 +462,7 @@ int CM17Gateway::run()
+ 				m_module    = module;
+ 
+ 				LogMessage("Linking at startup to %s", m_reflector.c_str());
++				writeJSONLinking("startup", m_reflector);
+ 
+ 				m_status = m_oldStatus = M17_STATUS::LINKING;
+ 				m_network->link(m_reflector, m_addr, m_addrLen, m_module);
+@@ -474,11 +492,15 @@ int CM17Gateway::run()
+ 			case M17NET_STATUS::LINKED:
+ 				m_status = m_oldStatus = M17_STATUS::LINKED;
+ 				LogMessage("Linked to %s", m_reflector.c_str());
++				// WPSD: say the link is up (after a relink too), not only
++				// that it was asked for.
++				writeJSONLinking("established", m_reflector);
+ 				startProbe();
+ 				break;
+ 			case M17NET_STATUS::REJECTED:
+ 				m_status = m_oldStatus = M17_STATUS::NOTLINKED;
+ 				LogMessage("Linking rejected by %s", m_reflector.c_str());
++				writeJSONFailed("rejected", m_reflector);
+ 				if (voice != nullptr) {
+ 					voice->unlinked();
+ 					voice->start();
+@@ -498,12 +520,14 @@ int CM17Gateway::run()
+ 				break;
+ 			case M17NET_STATUS::FAILED:
+ 				LogMessage("Relinking to reflector %s", m_reflector.c_str());
++				writeJSONRelinking(m_reflector);
+ 				m_network->link(m_reflector, m_addr, m_addrLen, m_module);
+ 				m_status = M17_STATUS::LINKING;
+ 				break;
+ 			default:
+ 				m_status = m_oldStatus = M17_STATUS::NOTLINKED;
+ 				LogMessage("Link failed with %s", m_reflector.c_str());
++				writeJSONFailed("network", m_reflector);
+ 				if (voice != nullptr) {
+ 					voice->unlinked();
+ 					voice->start();
+@@ -620,7 +644,7 @@ int CM17Gateway::run()
+ 			std::string dst = lsf.getDest();
+ 
+ 			if (m_gps != nullptr)
+-				m_gps->process(lsf);
++				m_gps->process(lsf, (buffer[4U] << 8) | buffer[5U]);
+ 
+ 			std::string dest(dst);
+ 			dest.erase(dest.find_last_not_of(' ') + 1U);
+@@ -647,6 +671,7 @@ int CM17Gateway::run()
+ 			} else if (dst == "UNLINK") {
+ 				if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING) {
+ 					LogMessage("Unlinking from reflector %s triggered by %s", m_reflector.c_str(), src.c_str());
++					writeJSONUnlinked("user");
+ 
+ 					m_status = m_oldStatus = M17_STATUS::UNLINKING;
+ 					m_network->unlink();
+@@ -674,6 +699,7 @@ int CM17Gateway::run()
+ 
+ 					if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING) {
+ 						LogMessage("Unlinking from reflector %s triggered by %s", m_reflector.c_str(), src.c_str());
++						writeJSONUnlinked("user");
+ 
+ 						m_network->unlink();
+ 					}
+@@ -689,6 +715,7 @@ int CM17Gateway::run()
+ 
+ 						// Link to the new reflector
+ 						LogMessage("Linking to reflector %s triggered by %s", m_reflector.c_str(), src.c_str());
++						writeJSONLinking("user", m_reflector);
+ 
+ 						m_status = m_oldStatus = M17_STATUS::LINKING;
+ 						m_network->link(m_reflector, m_addr, m_addrLen, m_module);
+@@ -698,6 +725,9 @@ int CM17Gateway::run()
+ 
+ 						hangTimer.start();
+ 					} else {
++						LogWarning("Unable to find reflector %s requested by %s", reflector.c_str(), src.c_str());
++						writeJSONFailed("user", reflector);
++
+ 						if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING)
+ 							m_status = m_oldStatus = M17_STATUS::UNLINKING;
+ 
+@@ -800,85 +830,89 @@ int CM17Gateway::run()
+ 				localNetwork->write(buffer);
+ 		}
+ 
+-		if (remoteSocket != nullptr) {
+-			sockaddr_storage addr;
+-			unsigned int addrLen;
+-			int res = remoteSocket->read(buffer, 200U, addr, addrLen);
+-			if (res > 0) {
+-				buffer[res] = '\0';
+-				if (::memcmp(buffer + 0U, "Reflector", 9U) == 0) {
+-					std::string reflector = CM17Utils::reflectorName((strlen((char*)buffer + 0U) > 10) ? std::string((char*)(buffer + 10U)) : "");
+-
+-					// As for RF: the current reflector again when not linked to it.
+-					bool unlinked = (m_status == M17_STATUS::NOTLINKED) || (m_status == M17_STATUS::UNLINKING);
+-					if (reflector != m_reflector || (unlinked && !reflector.empty())) {
+-						if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING) {
+-							LogMessage("Unlinked from reflector %s by remote command", m_reflector.c_str());
++		std::string command;
++		while (nextCommand(command)) {
++			if (command.substr(0, 9) == "Reflector") {
++				std::string reflector = CM17Utils::reflectorName((command.length() > 10U) ? command.substr(10U) : "");
+ 
+-							m_network->unlink();
++				// As for RF: the current reflector again when not linked to it.
++				bool unlinked = (m_status == M17_STATUS::NOTLINKED) || (m_status == M17_STATUS::UNLINKING);
++				if (reflector != m_reflector || (unlinked && !reflector.empty())) {
++					if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING) {
++						LogMessage("Unlinked from reflector %s by remote command", m_reflector.c_str());
++						writeJSONUnlinked("remote");
+ 
+-							hangTimer.stop();
+-						}
++						m_network->unlink();
++
++						hangTimer.stop();
++					}
+ 
+-						CM17Reflector* refl = reflectors.find(reflector);
+-						if (refl != nullptr) {
+-							char module = reflector.at(M17_CALLSIGN_LENGTH - 1U);
+-							if (module >= 'A' && module <= 'Z') {
+-								m_reflector = reflector;
+-								m_addr      = refl->m_addr;
+-								m_addrLen   = refl->m_addrLen;
+-								m_module    = module;
+-
+-								// Link to the new reflector
+-								LogMessage("Switched to reflector %s by remote command", m_reflector.c_str());
+-
+-								m_status = m_oldStatus = M17_STATUS::LINKING;
+-								m_network->link(m_reflector, m_addr, m_addrLen, m_module);
+-
+-								if (voice != nullptr) {
+-									voice->linkedTo(m_reflector);
+-									voice->start();
+-								}
+-
+-								hangTimer.start();
+-							} else {
+-								// Not a module: the old link is gone, say so.
+-								LogWarning("Invalid module in %s requested by remote command", reflector.c_str());
+-
+-								m_reflector.clear();
+-								if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING)
+-									m_status = m_oldStatus = M17_STATUS::UNLINKING;
+-
+-								if (voice != nullptr) {
+-									voice->unlinked();
+-									voice->start();
+-								}
++					CM17Reflector* refl = reflectors.find(reflector);
++					if (refl != nullptr) {
++						char module = reflector.at(M17_CALLSIGN_LENGTH - 1U);
++						if (module >= 'A' && module <= 'Z') {
++							m_reflector = reflector;
++							m_addr      = refl->m_addr;
++							m_addrLen   = refl->m_addrLen;
++							m_module    = module;
++
++							// Link to the new reflector
++							LogMessage("Switched to reflector %s by remote command", m_reflector.c_str());
++							writeJSONLinking("remote", m_reflector);
++
++							m_status = m_oldStatus = M17_STATUS::LINKING;
++							m_network->link(m_reflector, m_addr, m_addrLen, m_module);
++
++							if (voice != nullptr) {
++								voice->linkedTo(m_reflector);
++								voice->start();
+ 							}
++
++							hangTimer.start();
+ 						} else {
++							// Not a module: the old link is gone, say so.
++							LogWarning("Invalid module in %s requested by remote command", reflector.c_str());
++							writeJSONFailed("remote", reflector);
++
+ 							m_reflector.clear();
+-							if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING) {
++							if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING)
+ 								m_status = m_oldStatus = M17_STATUS::UNLINKING;
+ 
+-								if (voice != nullptr) {
+-									voice->unlinked();
+-									voice->start();
+-								}
++							if (voice != nullptr) {
++								voice->unlinked();
++								voice->start();
+ 							}
++						}
++					} else {
++						// An empty name is an unlink; anything else wasn't found.
++						if (reflector.find_first_not_of(' ') != std::string::npos) {
++							LogWarning("Unable to find reflector %s requested by remote command", reflector.c_str());
++							writeJSONFailed("remote", reflector);
++						}
++
++						m_reflector.clear();
++						if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING) {
++							m_status = m_oldStatus = M17_STATUS::UNLINKING;
+ 
+-							hangTimer.stop();
++							if (voice != nullptr) {
++								voice->unlinked();
++								voice->start();
++							}
+ 						}
++
++						hangTimer.stop();
+ 					}
+-				} else if (::memcmp(buffer + 0U, "status", 6U) == 0) {
+-					std::string state = std::string("m17:") + ((m_network == nullptr) ? "n/a" : ((m_network->getStatus() == M17NET_STATUS::LINKED) ? "conn" : "disc"));
+-					remoteSocket->write((unsigned char*)state.c_str(), (unsigned int)state.length(), addr, addrLen);
+-				} else if (::memcmp(buffer + 0U, "host", 4U) == 0) {
+-					std::string ref(m_reflector);
+-					std::replace(ref.begin(), ref.end(), ' ', '_');
+-					std::string host = std::string("m17:\"") + (((m_network == nullptr) || (ref.length() == 0)) ? "NONE" : ref) + "\"";
+-					remoteSocket->write((unsigned char*)host.c_str(), (unsigned int)host.length(), addr, addrLen);
+-				} else {
+-					CUtils::dump("Invalid remote command received", buffer, res);
+ 				}
++			} else if (command.substr(0, 6) == "status") {
++				std::string state = std::string("m17:") + ((m_network == nullptr) ? "n/a" : ((m_network->getStatus() == M17NET_STATUS::LINKED) ? "conn" : "disc"));
++				m_mqtt->publish("response", state.c_str());
++			} else if (command.substr(0, 4) == "host") {
++				std::string ref(m_reflector);
++				std::replace(ref.begin(), ref.end(), ' ', '_');
++				std::string host = std::string("m17:\"") + (((m_network == nullptr) || (ref.length() == 0)) ? "NONE" : ref) + "\"";
++				m_mqtt->publish("response", host.c_str());
++			} else {
++				CUtils::dump("Invalid remote command received", (const unsigned char*)command.c_str(), (unsigned int)command.length());
+ 			}
+ 		}
+ 
+@@ -912,6 +946,8 @@ int CM17Gateway::run()
+ 				CM17Reflector* refl = reflectors.find(startupReflector);
+ 				if (refl != nullptr) {
+ 					LogMessage("Relinked from %s to %s due to inactivity", m_reflector.c_str(), startupReflector.c_str());
++					writeJSONUnlinked("timer");
++					writeJSONLinking("timer", startupReflector);
+ 
+ 					m_reflector = startupReflector;
+ 					m_addr      = refl->m_addr;
+@@ -929,6 +965,7 @@ int CM17Gateway::run()
+ 					hangTimer.start();
+ 				} else {
+ 					LogWarning("Unable to relink to %s, it is no longer in the hosts files", startupReflector.c_str());
++					writeJSONUnlinked("timer");
+ 
+ 					if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING)
+ 						m_status = m_oldStatus = M17_STATUS::UNLINKING;
+@@ -944,6 +981,7 @@ int CM17Gateway::run()
+ 				}
+ 			} else if (revert && startupReflector.empty() && (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING)) {
+ 				LogMessage("Unlinking from %s due to inactivity", m_reflector.c_str());
++				writeJSONUnlinked("timer");
+ 
+ 				m_status = m_oldStatus = M17_STATUS::UNLINKING;
+ 				m_network->unlink();
+@@ -970,11 +1008,6 @@ int CM17Gateway::run()
+ 
+ 	delete[] echoPacket;
+ 
+-	if (remoteSocket != nullptr) {
+-		remoteSocket->close();
+-		delete remoteSocket;
+-	}
+-
+ 	if (m_status == M17_STATUS::LINKED || m_status == M17_STATUS::LINKING)
+ 		m_network->unlink();
+ 	m_network->close();
+@@ -986,9 +1019,96 @@ int CM17Gateway::run()
+ 		delete m_gps;
+ 	}
+ 
++	::LogFinalise();
++
++	gateway = nullptr;
++
+ 	return 0;
+ }
+ 
++void CM17Gateway::queueCommand(const std::string& command)
++{
++	std::lock_guard<std::mutex> lock(m_commandsMutex);
++
++	m_commands.push_back(command);
++}
++
++bool CM17Gateway::nextCommand(std::string& command)
++{
++	std::lock_guard<std::mutex> lock(m_commandsMutex);
++
++	if (m_commands.empty())
++		return false;
++
++	command = m_commands.front();
++	m_commands.pop_front();
++
++	return true;
++}
++
++static std::string trimmed(const std::string& reflector)
++{
++	std::string::size_type end = reflector.find_last_not_of(' ');
++
++	return (end == std::string::npos) ? std::string() : reflector.substr(0U, end + 1U);
++}
++
++void CM17Gateway::writeJSONLinking(const std::string& reason, const std::string& reflector)
++{
++	nlohmann::json json;
++
++	json["timestamp"] = CUtils::createTimestamp();
++	json["action"]    = "linking";
++	json["reason"]    = reason;
++	json["reflector"] = trimmed(reflector);
++	json["protocol"]  = "m17";
++
++	WriteJSON("link", json, true);
++}
++
++void CM17Gateway::writeJSONRelinking(const std::string& reflector)
++{
++	nlohmann::json json;
++
++	json["timestamp"] = CUtils::createTimestamp();
++	json["action"]    = "relinking";
++	json["reflector"] = trimmed(reflector);
++	json["protocol"]  = "m17";
++
++	WriteJSON("link", json, true);
++}
++
++void CM17Gateway::writeJSONUnlinked(const std::string& reason)
++{
++	nlohmann::json json;
++
++	json["timestamp"] = CUtils::createTimestamp();
++	json["action"]    = "unlinked";
++	json["reason"]    = reason;
++
++	WriteJSON("link", json, true);
++}
++
++void CM17Gateway::writeJSONFailed(const std::string& reason, const std::string& reflector)
++{
++	nlohmann::json json;
++
++	json["timestamp"] = CUtils::createTimestamp();
++	json["action"]    = "failed";
++	json["reason"]    = reason;
++	json["reflector"] = trimmed(reflector);
++
++	WriteJSON("link", json, true);
++}
++
++void CM17Gateway::onCommand(const unsigned char* command, unsigned int length)
++{
++	assert(command != nullptr);
++
++	if (gateway != nullptr)
++		gateway->queueCommand(std::string((const char*)command, length));
++}
++
+ void CM17Gateway::createGPS()
+ {
+ 	if (!m_conf.getAPRSEnabled())
+diff --git a/M17Gateway.h b/M17Gateway.h
+index bd275e8..a98bd00 100644
+--- a/M17Gateway.h
++++ b/M17Gateway.h
+@@ -28,6 +28,8 @@
+ #include <cstdio>
+ #include <string>
+ #include <vector>
++#include <deque>
++#include <mutex>
+ 
+ #if !defined(_WIN32) && !defined(_WIN64)
+ #include <netdb.h>
+@@ -74,9 +76,21 @@ private:
+ 	unsigned int     m_probeLength;
+ 	unsigned int     m_probeTries;
+ 	CTimer           m_probeTimer;
++	std::mutex              m_commandsMutex;
++	std::deque<std::string> m_commands;
+ 
+ 	void createGPS();
+ 
++	void queueCommand(const std::string& command);
++	bool nextCommand(std::string& command);
++
++	void writeJSONLinking(const std::string& reason, const std::string& reflector);
++	void writeJSONRelinking(const std::string& reflector);
++	void writeJSONUnlinked(const std::string& reason);
++	void writeJSONFailed(const std::string& reason, const std::string& reflector);
++
++	static void onCommand(const unsigned char* command, unsigned int length);
++
+ 	void startProbe();
+ 	void sendProbe();
+ 	void clockProbe(unsigned int ms);
+diff --git a/M17Gateway.ini b/M17Gateway.ini
+index 090d03d..d5a38d3 100644
+--- a/M17Gateway.ini
++++ b/M17Gateway.ini
+@@ -26,10 +26,16 @@ Description=Multi-Mode Repeater
+ [Log]
+ # Logging levels, 0=No logging
+ DisplayLevel=1
+-FileLevel=1
+-FilePath=.
+-FileRoot=M17Gateway
+-FileRotate=1
++MQTTLevel=1
++
++[MQTT]
++Address=127.0.0.1
++Port=1883
++Keepalive=60
++Auth=0
++Username=mmdvm
++Password=mmdvm
++Name=m17-gateway
+ 
+ [GPSD]
+ Enable=0
+@@ -60,5 +66,5 @@ HangTime=240
+ Debug=0
+ 
+ [Remote Commands]
++# Commands arrive on the MQTT topic <Name>/command
+ Enable=0
+-Port=6076
+diff --git a/MQTTConnection.cpp b/MQTTConnection.cpp
+new file mode 100644
+index 0000000..27d3265
+--- /dev/null
++++ b/MQTTConnection.cpp
+@@ -0,0 +1,237 @@
++/*
++ *   Copyright (C) 2022,2023,2025,2026 by Jonathan Naylor G4KLX
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#include "MQTTConnection.h"
++
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++
++#if defined(_WIN32) || defined(_WIN64)
++#include <process.h>
++#else
++#include <unistd.h>
++#endif
++
++CMQTTConnection::CMQTTConnection(const std::string& host, unsigned short port, const std::string& name, const bool authEnabled, const std::string& username, const std::string& password, const std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>& subs, unsigned int keepalive, MQTT_QOS qos) :
++m_host(host),
++m_port(port),
++m_name(name),
++m_authEnabled(authEnabled),
++m_username(username),
++m_password(password),
++m_subs(subs),
++m_keepalive(keepalive),
++m_qos(qos),
++m_mosq(nullptr),
++m_connected(false)
++{
++	assert(!host.empty());
++	assert(port > 0U);
++	assert(!name.empty());
++	assert(keepalive >= 5U);
++
++	::mosquitto_lib_init();
++}
++
++CMQTTConnection::~CMQTTConnection()
++{
++	::mosquitto_lib_cleanup();
++}
++
++bool CMQTTConnection::open()
++{
++	char name[50U];
++#if defined(_WIN32) || defined(_WIN64)
++	::sprintf(name, "M17Gateway.%u", (unsigned)::_getpid());
++#else
++	::sprintf(name, "M17Gateway.%u", (unsigned)::getpid());
++#endif
++
++	::fprintf(stdout, "M17Gateway (%s) connecting to MQTT as %s\n", m_name.c_str(), name);
++
++	m_mosq = ::mosquitto_new(name, true, this);
++	if (m_mosq == nullptr){
++		::fprintf(stderr, "MQTT Error newing: Out of memory.\n");
++		return false;
++	}
++
++	if (m_authEnabled)
++		::mosquitto_username_pw_set(m_mosq, m_username.c_str(), m_password.c_str());
++
++	::mosquitto_connect_callback_set(m_mosq, onConnect);
++	::mosquitto_subscribe_callback_set(m_mosq, onSubscribe);
++	::mosquitto_message_callback_set(m_mosq, onMessage);
++	::mosquitto_disconnect_callback_set(m_mosq, onDisconnect);
++
++	int rc = ::mosquitto_connect(m_mosq, m_host.c_str(), m_port, m_keepalive);
++	if (rc != MOSQ_ERR_SUCCESS) {
++		::mosquitto_destroy(m_mosq);
++		m_mosq = nullptr;
++		::fprintf(stderr, "MQTT Error connecting: %s\n", ::mosquitto_strerror(rc));
++		return false;
++	}
++
++	rc = ::mosquitto_loop_start(m_mosq);
++	if (rc != MOSQ_ERR_SUCCESS) {
++		::mosquitto_disconnect(m_mosq);
++		::mosquitto_destroy(m_mosq);
++		m_mosq = nullptr;
++		::fprintf(stderr, "MQTT Error loop starting: %s\n", ::mosquitto_strerror(rc));
++		return false;
++	}
++
++	return true;
++}
++
++bool CMQTTConnection::isConnected() const
++{
++	return m_connected;
++}
++
++bool CMQTTConnection::publish(const char* topic, const char* text, bool retain)
++{
++	assert(topic != nullptr);
++	assert(text != nullptr);
++
++	return publish(topic, (unsigned char*)text, (unsigned int)::strlen(text), retain);
++}
++
++bool CMQTTConnection::publish(const char* topic, const std::string& text, bool retain)
++{
++	assert(topic != nullptr);
++
++	return publish(topic, (unsigned char*)text.c_str(), (unsigned int)text.size(), retain);
++}
++
++bool CMQTTConnection::publish(const char* topic, const unsigned char* data, unsigned int len, bool retain)
++{
++	assert(topic != nullptr);
++	assert(data != nullptr);
++
++	if (!m_connected)
++		return false;
++
++	if (::strchr(topic, '/') == nullptr) {
++		char topicEx[100U];
++		::sprintf(topicEx, "%s/%s", m_name.c_str(), topic);
++
++		int rc = ::mosquitto_publish(m_mosq, nullptr, topicEx, len, data, static_cast<int>(m_qos), retain);
++		if (rc != MOSQ_ERR_SUCCESS) {
++			::fprintf(stderr, "MQTT Error publishing: %s\n", ::mosquitto_strerror(rc));
++			return false;
++		}
++	} else {
++		int rc = ::mosquitto_publish(m_mosq, nullptr, topic, len, data, static_cast<int>(m_qos), retain);
++		if (rc != MOSQ_ERR_SUCCESS) {
++			::fprintf(stderr, "MQTT Error publishing: %s\n", ::mosquitto_strerror(rc));
++			return false;
++		}
++	}
++
++	return true;
++}
++
++void CMQTTConnection::close()
++{
++	if (m_mosq != nullptr) {
++		::mosquitto_disconnect(m_mosq);
++		::mosquitto_loop_stop(m_mosq, true);
++		::mosquitto_destroy(m_mosq);
++		m_mosq = nullptr;
++	}
++}
++
++void CMQTTConnection::onConnect(mosquitto* mosq, void* obj, int rc)
++{
++	assert(mosq != nullptr);
++	assert(obj != nullptr);
++
++	::fprintf(stdout, "MQTT: on_connect: %s\n", ::mosquitto_connack_string(rc));
++	if (rc != 0) {
++		::mosquitto_disconnect(mosq);
++		return;
++	}
++
++	CMQTTConnection* p = static_cast<CMQTTConnection*>(obj);
++	p->m_connected = true;
++
++	for (std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>::const_iterator it = p->m_subs.cbegin(); it != p->m_subs.cend(); ++it) {
++		std::string topic = (*it).first;
++
++		if (topic.find_first_of('/') == std::string::npos) {
++			char topicEx[100U];
++			::sprintf(topicEx, "%s/%s", p->m_name.c_str(), topic.c_str());
++
++			rc = ::mosquitto_subscribe(mosq, nullptr, topicEx, static_cast<int>(p->m_qos));
++			if (rc != MOSQ_ERR_SUCCESS) {
++				::fprintf(stderr, "MQTT: error subscribing to %s - %s\n", topicEx, ::mosquitto_strerror(rc));
++				::mosquitto_disconnect(mosq);
++			}
++		} else {
++			rc = ::mosquitto_subscribe(mosq, nullptr, topic.c_str(), static_cast<int>(p->m_qos));
++			if (rc != MOSQ_ERR_SUCCESS) {
++				::fprintf(stderr, "MQTT: error subscribing to %s - %s\n", topic.c_str(), ::mosquitto_strerror(rc));
++				::mosquitto_disconnect(mosq);
++			}
++		}
++	}
++}
++
++void CMQTTConnection::onSubscribe(mosquitto* mosq, void* obj, int mid, int qosCount, const int* grantedQOS)
++{
++	assert(mosq != nullptr);
++	assert(obj != nullptr);
++	assert(grantedQOS != nullptr);
++
++	for (int i = 0; i < qosCount; i++)
++		::fprintf(stdout, "MQTT: on_subscribe: %d:%d\n", i, grantedQOS[i]);
++}
++
++void CMQTTConnection::onMessage(mosquitto* mosq, void* obj, const mosquitto_message* message)
++{
++	assert(mosq != nullptr);
++	assert(obj != nullptr);
++	assert(message != nullptr);
++
++	CMQTTConnection* p = static_cast<CMQTTConnection*>(obj);
++
++	for (std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>::const_iterator it = p->m_subs.cbegin(); it != p->m_subs.cend(); ++it) {
++		std::string topic = (*it).first;
++
++		char topicEx[100U];
++		::sprintf(topicEx, "%s/%s", p->m_name.c_str(), topic.c_str());
++
++		if (::strcmp(topicEx, message->topic) == 0) {
++			(*it).second((unsigned char*)message->payload, message->payloadlen);
++			break;
++		}
++	}
++}
++
++void CMQTTConnection::onDisconnect(mosquitto* mosq, void* obj, int rc)
++{
++	assert(mosq != nullptr);
++	assert(obj != nullptr);
++
++	::fprintf(stdout, "MQTT: on_disconnect: %s\n", ::mosquitto_reason_string(rc));
++
++	CMQTTConnection* p = static_cast<CMQTTConnection*>(obj);
++	p->m_connected = false;
++}
++
+diff --git a/MQTTConnection.h b/MQTTConnection.h
+new file mode 100644
+index 0000000..2c8da77
+--- /dev/null
++++ b/MQTTConnection.h
+@@ -0,0 +1,69 @@
++/*
++ *   Copyright (C) 2022,2023,2025,2026 by Jonathan Naylor G4KLX
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#if !defined(MQTTPUBLISHER_H)
++#define	MQTTPUBLISHER_H
++
++#include <mosquitto.h>
++
++#include <atomic>
++#include <vector>
++#include <string>
++
++enum class MQTT_QOS : int {
++	AT_MODE_ONCE  = 0,
++	AT_LEAST_ONCE = 1,
++	EXACTLY_ONCE  = 2
++};
++
++class CMQTTConnection {
++public:
++	CMQTTConnection(const std::string& host, unsigned short port, const std::string& name, const bool authEnabled, const std::string& username, const std::string& password, const std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>& subs, unsigned int keepalive, MQTT_QOS qos = MQTT_QOS::EXACTLY_ONCE);
++	~CMQTTConnection();
++
++	bool open();
++
++	bool isConnected() const;
++
++	bool publish(const char* topic, const char* text, bool retain = false);
++	bool publish(const char* topic, const std::string& text, bool retain = false);
++	bool publish(const char* topic, const unsigned char* data, unsigned int len, bool retain = false);
++
++	void close();
++
++private:
++	std::string    m_host;
++	unsigned short m_port;
++	std::string    m_name;
++	bool           m_authEnabled;
++	std::string    m_username;
++	std::string    m_password;
++	std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>> m_subs;
++	unsigned int   m_keepalive;
++	MQTT_QOS       m_qos;
++	mosquitto*     m_mosq;
++	std::atomic<bool> m_connected;
++
++	static void onConnect(mosquitto* mosq, void* obj, int rc);
++	static void onSubscribe(mosquitto* mosq, void* obj, int mid, int qosCount, const int* grantedQOS);
++	static void onMessage(mosquitto* mosq, void* obj, const mosquitto_message* message);
++	static void onDisconnect(mosquitto* mosq, void* obj, int rc);
++};
++
++#endif
++
+diff --git a/Makefile b/Makefile
+index 545a049..01365a3 100644
+--- a/Makefile
++++ b/Makefile
+@@ -2,17 +2,17 @@ CC      = cc
+ CXX     = c++
+ 
+ # Use the following CFLAGS and LIBS if you don't want to use gpsd.
+-CFLAGS  = -g -O3 -Wall -DHAVE_LOG_H -std=c++0x -pthread
+-LIBS    = -lpthread
++#NOGPSD CFLAGS  = -g -O3 -Wall -DHAVE_LOG_H -std=c++17 -Wno-psabi -pthread
++#NOGPSD LIBS    = -lpthread -lmosquitto
+ 
+ # Use the following CFLAGS and LIBS if you do want to use gpsd.
+-#CFLAGS  = -g -O3 -Wall -DHAVE_LOG_H -DUSE_GPSD -std=c++0x -pthread
+-#LIBS    = -lpthread -lgps
++CFLAGS  = -g -O3 -Wall -DHAVE_LOG_H -DUSE_GPSD -std=c++17 -Wno-psabi -pthread
++LIBS    = -lpthread -lgps -lmosquitto
+ 
+ LDFLAGS = -g
+ 
+-OBJECTS =	APRSWriter.o Conf.o Echo.o GPSHandler.o Log.o M17LSF.o M17Network.o M17Gateway.o M17Utils.o Reflectors.o \
+-		RptNetwork.o StopWatch.o Thread.o Timer.o UDPSocket.o Utils.o Voice.o
++OBJECTS =	APRSWriter.o Conf.o Echo.o GPSHandler.o Log.o M17LSF.o M17Network.o M17Gateway.o M17Utils.o MQTTConnection.o \
++		Reflectors.o RptNetwork.o StopWatch.o Thread.o Timer.o UDPSocket.o Utils.o Voice.o
+ 
+ all:		M17Gateway
+ 
+diff --git a/Utils.cpp b/Utils.cpp
+index 4461eee..46e7ca8 100644
+--- a/Utils.cpp
++++ b/Utils.cpp
+@@ -17,6 +17,13 @@
+ #include <cstdio>
+ #include <cassert>
+ 
++#if defined(_WIN32) || defined(_WIN64)
++#include <Windows.h>
++#else
++#include <sys/time.h>
++#include <ctime>
++#endif
++
+ void CUtils::dump(const std::string& title, const unsigned char* data, unsigned int length)
+ {
+ 	assert(data != nullptr);
+@@ -144,3 +151,24 @@ void CUtils::bitsToByteLE(const bool* bits, unsigned char& byte)
+ 	byte |= bits[6U] ? 0x40U : 0x00U;
+ 	byte |= bits[7U] ? 0x80U : 0x00U;
+ }
++
++std::string CUtils::createTimestamp()
++{
++	char buffer[100U];
++
++#if defined(_WIN32) || defined(_WIN64)
++	SYSTEMTIME st;
++	::GetSystemTime(&st);
++
++	::sprintf(buffer, "%04u-%02u-%02uT%02u:%02u:%02u.%03uZ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
++#else
++	struct timeval now;
++	::gettimeofday(&now, nullptr);
++
++	struct tm* tm = ::gmtime(&now.tv_sec);
++
++	::sprintf(buffer, "%04d-%02d-%02dT%02d:%02d:%02d.%03lldZ", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, now.tv_usec / 1000LL);
++#endif
++
++	return buffer;
++}
+diff --git a/Utils.h b/Utils.h
+index ade28c0..458e2ef 100644
+--- a/Utils.h
++++ b/Utils.h
+@@ -30,6 +30,8 @@ public:
+ 	static void bitsToByteBE(const bool* bits, unsigned char& byte);
+ 	static void bitsToByteLE(const bool* bits, unsigned char& byte);
+ 
++	static std::string createTimestamp();
++
+ private:
+ };
+ 
+diff --git a/Version.h b/Version.h
+index dfef525..6d092fb 100644
+--- a/Version.h
++++ b/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20250607";
++const char* VERSION = "20250607_WPSD";
+ 
+ #endif
+diff --git a/schema.json b/schema.json
+new file mode 100644
+index 0000000..ba93f2e
+--- /dev/null
++++ b/schema.json
+@@ -0,0 +1,24 @@
++{
++	"$defs": {
++		"timestamp": {"type": "string", "format": "date-time"},
++		"reflector": {"type": "string", "minLength": 1, "maxLength": 9},
++		"reason": {"type": "string", "enum": ["startup", "user", "remote", "timer", "rejected", "network", "established"]}
++	},
++
++	"status": {
++		"type": "object",
++		"timestamp": {"$ref": "#/$defs/timestamp"},
++		"message": {"type": "string"},
++		"required": ["timestamp", "message"]
++	},
++
++	"link": {
++		"type": "object",
++		"timestamp": {"$ref": "#/$defs/timestamp"},
++		"action": {"type": "string", "enum": ["linking", "relinking", "unlinked", "failed"]},
++		"reason": {"$ref": "#/$defs/reason"},
++		"reflector": {"$ref": "#/$defs/reflector"},
++		"protocol": {"type": "string", "enum": ["m17"]},
++		"required": ["timestamp", "action"]
++	}
++}

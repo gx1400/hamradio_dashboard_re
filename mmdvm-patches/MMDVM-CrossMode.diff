@@ -1,0 +1,4781 @@
+diff --git a/Conf.cpp b/Conf.cpp
+index 049c71e..c4cf9d2 100644
+--- a/Conf.cpp
++++ b/Conf.cpp
+@@ -17,6 +17,7 @@
+  */
+ 
+ #include "Conf.h"
++#include "Defines.h"
+ 
+ #include <cstdio>
+ #include <cstdlib>
+@@ -92,7 +93,20 @@ enum class SECTION {
+ 	NXDN_NETWORK_RF,
+ 	NXDN_NETWORK_NET,
+ 	FM_NETWORK_RF,
+-	FM_NETWORK_NET
++	FM_NETWORK_NET,
++	DSTAR_M17,
++	DMR_M17,
++	YSF_M17,
++	P25_M17,
++	NXDN_M17,
++	M17_DSTAR,
++	M17_DMR,
++	M17_YSF,
++	M17_P25,
++	M17_NXDN,
++	M17_M17,
++	M17_NETWORK_RF,
++	M17_NETWORK_NET
+ };
+ 
+ CConf::CConf(const std::string& file) :
+@@ -250,7 +264,44 @@ m_fmNetRemoteAddress("127.0.0.1"),
+ m_fmNetRemotePort(20011U),
+ m_fmNetLocalAddress("127.0.0.1"),
+ m_fmNetLocalPort(20010U),
+-m_fmNetDebug(false)
++m_fmNetDebug(false),
++m_dstarM17Enable(false),
++m_dstarM17Dests(),
++m_dmrM17Enable(false),
++m_dmrM17TGs(),
++m_ysfM17Enable(false),
++m_ysfM17DGIds(),
++m_p25M17Enable(false),
++m_p25M17TGs(),
++m_nxdnM17Enable(false),
++m_nxdnM17TGs(),
++m_m17DStarEnable(false),
++m_m17DStarDests(),
++m_m17DMREnable(false),
++m_m17DMRDests(),
++m_m17YSFEnable(false),
++m_m17YSFDests(),
++m_m17P25Enable(false),
++m_m17P25Dests(),
++m_m17NXDNEnable(false),
++m_m17NXDNDests(),
++m_m17M17Enable(false),
++m_m17RFRemoteAddress("127.0.0.1"),
++m_m17RFRemotePort(17011U),
++m_m17RFLocalAddress("127.0.0.1"),
++m_m17RFLocalPort(17010U),
++m_m17RFDebug(false),
++m_m17NetRemoteAddress("127.0.0.1"),
++m_m17NetRemotePort(17013U),
++m_m17NetLocalAddress("127.0.0.1"),
++m_m17NetLocalPort(17012U),
++m_m17NetDebug(false),
++m_dstarGatewayName("dstar-gateway"),
++m_dstarReconnect("never"),
++m_ysfGatewayName("ysf-gateway"),
++m_m17GatewayName("m17-gateway"),
++m_ysfReflectors(),
++m_dmrYSFRanges()
+ {
+ }
+ 
+@@ -388,6 +439,32 @@ bool CConf::read()
+ 				section = SECTION::FM_NETWORK_RF;
+ 			else if (::strncmp(buffer, "[FM Net Network]", 16U) == 0)
+ 				section = SECTION::FM_NETWORK_NET;
++			else if (::strncmp(buffer, "[D-Star to M17]", 15U) == 0)
++				section = SECTION::DSTAR_M17;
++			else if (::strncmp(buffer, "[DMR to M17]", 12U) == 0)
++				section = SECTION::DMR_M17;
++			else if (::strncmp(buffer, "[System Fusion to M17]", 22U) == 0)
++				section = SECTION::YSF_M17;
++			else if (::strncmp(buffer, "[P25 to M17]", 12U) == 0)
++				section = SECTION::P25_M17;
++			else if (::strncmp(buffer, "[NXDN to M17]", 13U) == 0)
++				section = SECTION::NXDN_M17;
++			else if (::strncmp(buffer, "[M17 to D-Star]", 15U) == 0)
++				section = SECTION::M17_DSTAR;
++			else if (::strncmp(buffer, "[M17 to DMR]", 12U) == 0)
++				section = SECTION::M17_DMR;
++			else if (::strncmp(buffer, "[M17 to System Fusion]", 22U) == 0)
++				section = SECTION::M17_YSF;
++			else if (::strncmp(buffer, "[M17 to P25]", 12U) == 0)
++				section = SECTION::M17_P25;
++			else if (::strncmp(buffer, "[M17 to NXDN]", 13U) == 0)
++				section = SECTION::M17_NXDN;
++			else if (::strncmp(buffer, "[M17 to M17]", 12U) == 0)
++				section = SECTION::M17_M17;
++			else if (::strncmp(buffer, "[M17 RF Network]", 16U) == 0)
++				section = SECTION::M17_NETWORK_RF;
++			else if (::strncmp(buffer, "[M17 Net Network]", 17U) == 0)
++				section = SECTION::M17_NETWORK_NET;
+ 			else
+ 				section = SECTION::NONE;
+ 
+@@ -399,8 +476,13 @@ bool CConf::read()
+ 			continue;
+ 
+ 		char* value = ::strtok(nullptr, "\r\n");
+-		if (value == nullptr)
+-			continue;
++		if (value == nullptr) {
++			// An empty gateway name turns the reflector targets off
++			static char empty[] = "";
++			if (::strcmp(key, "GatewayMQTTName") != 0)
++				continue;
++			value = empty;
++		}
+ 
+ 		// Remove quotes from the value
+ 		size_t len = ::strlen(value);
+@@ -515,17 +597,14 @@ bool CConf::read()
+ 			if (::strcmp(key, "Enable") == 0) {
+ 				m_dstarYSFEnable = ::atoi(value) == 1;
+ 			} else if (::strcmp(key, "Dest") == 0) {
+-				char* p = ::strchr(value, '=');
+-				if (p == nullptr)
++				std::string dest, target;
++				if (!getStringPair(value, dest, target))
+ 					continue;
+-				*p = '\0';
+ 
+-				std::string dest = getString(value);
+-				if (dest.empty())
++				uint8_t dgid = getDGId(target);
++				if (dgid == INVALID_DGID)
+ 					continue;
+ 
+-				uint8_t dgid = uint8_t(::atoi(p + 1U));
+-
+ #if defined(TRACE_CONFIG)
+ 				if (m_dstarYSFEnable)
+ 					::fprintf(stdout, "D-Star => YSF, mapping \"%s\" to %u\n", dest.c_str(), dgid);
+@@ -634,11 +713,33 @@ bool CConf::read()
+ 					continue;
+ 				*p = '\0';
+ 
++				std::string target = getString(p + 1U);
++
++				// A range of talk groups to the YSF reflectors of the same
++				// number, TG=2,7000000-7999999="YSF:*"
++				char* dash = ::strchr(value, '-');
++				if (dash != nullptr) {
++					*dash = '\0';
++
++					std::pair<uint8_t, uint32_t> slotTG = getSlotTG(value);
++					uint32_t to = uint32_t(::atoi(dash + 1U));
++					if ((slotTG.first == NULL_SLOT) || (slotTG.second == NULL_ID32) || (to < slotTG.second) || (target != "YSF:*"))
++						continue;
++#if defined(TRACE_CONFIG)
++					if (m_dmrYSFEnable)
++						::fprintf(stdout, "DMR => YSF, mapping %u:TG%u-%u to the YSF reflectors\n", slotTG.first, slotTG.second, to);
++#endif
++					m_dmrYSFRanges.push_back(std::tuple<uint8_t, uint32_t, uint32_t>(slotTG.first, slotTG.second, to));
++					continue;
++				}
++
+ 				std::pair<uint8_t, uint32_t> slotTG = getSlotTG(value);
+ 				if ((slotTG.first == NULL_SLOT) || (slotTG.second == NULL_ID32))
+ 					continue;
+ 
+-				uint8_t dgId = uint8_t(::atoi(p + 1U));
++				uint8_t dgId = getDGId(target);
++				if (dgId == INVALID_DGID)
++					continue;
+ 
+ #if defined(TRACE_CONFIG)
+ 				if (m_dmrYSFEnable)
+@@ -903,7 +1004,9 @@ bool CConf::read()
+ 
+ 				uint32_t tg = uint32_t(::atoi(value));
+ 
+-				uint8_t dgId = uint8_t(::atoi(p + 1U));
++				uint8_t dgId = getDGId(getString(p + 1U));
++				if (dgId == INVALID_DGID)
++					continue;
+ 
+ #if defined(TRACE_CONFIG)
+ 				if (m_p25YSFEnable)
+@@ -1001,7 +1104,9 @@ bool CConf::read()
+ 
+ 				uint16_t tg = uint16_t(::atoi(value));
+ 
+-				uint8_t dgid = uint8_t(::atoi(p + 1U));
++				uint8_t dgid = getDGId(getString(p + 1U));
++				if (dgid == INVALID_DGID)
++					continue;
+ 
+ #if defined(TRACE_CONFIG)
+ 				if (m_nxdnYSFEnable)
+@@ -1086,6 +1191,10 @@ bool CConf::read()
+ 				m_dStarNetLocalPort = uint16_t(::atoi(value));
+ 			else if (::strcmp(key, "Debug") == 0)
+ 				m_dStarNetDebug = ::atoi(value) == 1;
++			else if (::strcmp(key, "GatewayMQTTName") == 0)
++				m_dstarGatewayName = value;
++			else if (::strcmp(key, "Reconnect") == 0)
++				m_dstarReconnect = value;
+ 		} else if (section == SECTION::DMR_NETWORK_RF) {
+ 			if (::strcmp(key, "RemoteAddress") == 0)
+ 				m_dmrRFRemoteAddress = value;
+@@ -1130,6 +1239,8 @@ bool CConf::read()
+ 				m_ysfNetLocalPort = uint16_t(::atoi(value));
+ 			else if (::strcmp(key, "Debug") == 0)
+ 				m_ysfNetDebug = ::atoi(value) == 1;
++			else if (::strcmp(key, "GatewayMQTTName") == 0)
++				m_ysfGatewayName = value;
+ 		} else if (section == SECTION::P25_NETWORK_RF) {
+ 			if (::strcmp(key, "RemoteAddress") == 0)
+ 				m_p25RFRemoteAddress = value;
+@@ -1196,6 +1307,225 @@ bool CConf::read()
+ 				m_fmNetLocalPort = uint16_t(::atoi(value));
+ 			else if (::strcmp(key, "Debug") == 0)
+ 				m_fmNetDebug = ::atoi(value) == 1;
++		} else if (section == SECTION::DSTAR_M17) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_dstarM17Enable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "Dest") == 0) {
++				std::string dest, m17;
++				if (!getStringPair(value, dest, m17))
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_dstarM17Enable)
++					::fprintf(stdout, "D-Star => M17, mapping \"%s\" to \"%s\"\n", dest.c_str(), m17.c_str());
++#endif
++				m_dstarM17Dests.push_back(std::pair<std::string, std::string>(dest, m17));
++			}
++		} else if (section == SECTION::DMR_M17) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_dmrM17Enable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "TG") == 0) {
++				char* p = ::strchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				std::pair<uint8_t, uint32_t> slotTG = getSlotTG(value);
++				if ((slotTG.first == NULL_SLOT) || (slotTG.second == NULL_ID32))
++					continue;
++
++				std::string dest = getString(p + 1U);
++				if (dest.empty())
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_dmrM17Enable)
++					::fprintf(stdout, "DMR => M17, mapping %u:TG%u to \"%s\"\n", slotTG.first, slotTG.second, dest.c_str());
++#endif
++				m_dmrM17TGs.push_back(std::tuple<uint8_t, uint32_t, std::string>(slotTG.first, slotTG.second, dest));
++			}
++		} else if (section == SECTION::YSF_M17) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_ysfM17Enable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "DGId") == 0) {
++				char* p = ::strchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				uint8_t dgId = uint8_t(::atoi(value));
++
++				std::string dest = getString(p + 1U);
++				if (dest.empty())
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_ysfM17Enable)
++					::fprintf(stdout, "YSF => M17, mapping %u to \"%s\"\n", dgId, dest.c_str());
++#endif
++				m_ysfM17DGIds.push_back(std::pair<uint8_t, std::string>(dgId, dest));
++			}
++		} else if (section == SECTION::P25_M17) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_p25M17Enable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "TG") == 0) {
++				char* p = ::strchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				uint32_t tg = uint32_t(::atoi(value));
++
++				std::string dest = getString(p + 1U);
++				if (dest.empty())
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_p25M17Enable)
++					::fprintf(stdout, "P25 => M17, mapping TG%u to \"%s\"\n", tg, dest.c_str());
++#endif
++				m_p25M17TGs.push_back(std::pair<uint32_t, std::string>(tg, dest));
++			}
++		} else if (section == SECTION::NXDN_M17) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_nxdnM17Enable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "TG") == 0) {
++				char* p = ::strchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				uint16_t tg = uint16_t(::atoi(value));
++
++				std::string dest = getString(p + 1U);
++				if (dest.empty())
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_nxdnM17Enable)
++					::fprintf(stdout, "NXDN => M17, mapping TG%u to \"%s\"\n", tg, dest.c_str());
++#endif
++				m_nxdnM17TGs.push_back(std::pair<uint16_t, std::string>(tg, dest));
++			}
++		} else if (section == SECTION::M17_DSTAR) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_m17DStarEnable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "Dest") == 0) {
++				std::string m17, dest;
++				if (!getStringPair(value, m17, dest))
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_m17DStarEnable)
++					::fprintf(stdout, "M17 => D-Star, mapping \"%s\" to \"%s\"\n", m17.c_str(), dest.c_str());
++#endif
++				m_m17DStarDests.push_back(std::pair<std::string, std::string>(m17, dest));
++			}
++		} else if (section == SECTION::M17_DMR) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_m17DMREnable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "Dest") == 0) {
++				char* p = ::strrchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				std::string dest = getString(value);
++				if (dest.empty())
++					continue;
++
++				std::pair<uint8_t, uint32_t> slotTG = getSlotTG(p + 1U);
++				if ((slotTG.first == NULL_SLOT) || (slotTG.second == NULL_ID32))
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_m17DMREnable)
++					::fprintf(stdout, "M17 => DMR, mapping \"%s\" to %u:TG%u\n", dest.c_str(), slotTG.first, slotTG.second);
++#endif
++				m_m17DMRDests.push_back(std::tuple<std::string, uint8_t, uint32_t>(dest, slotTG.first, slotTG.second));
++			}
++		} else if (section == SECTION::M17_YSF) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_m17YSFEnable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "Dest") == 0) {
++				std::string dest, target;
++				if (!getStringPair(value, dest, target))
++					continue;
++
++				uint8_t dgId = getDGId(target);
++				if (dgId == INVALID_DGID)
++					continue;
++#if defined(TRACE_CONFIG)
++				if (m_m17YSFEnable)
++					::fprintf(stdout, "M17 => YSF, mapping \"%s\" to %u\n", dest.c_str(), dgId);
++#endif
++				m_m17YSFDests.push_back(std::pair<std::string, uint8_t>(dest, dgId));
++			}
++		} else if (section == SECTION::M17_P25) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_m17P25Enable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "Dest") == 0) {
++				char* p = ::strrchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				std::string dest = getString(value);
++				if (dest.empty())
++					continue;
++
++				uint32_t tg = uint32_t(::atoi(p + 1U));
++#if defined(TRACE_CONFIG)
++				if (m_m17P25Enable)
++					::fprintf(stdout, "M17 => P25, mapping \"%s\" to TG%u\n", dest.c_str(), tg);
++#endif
++				m_m17P25Dests.push_back(std::pair<std::string, uint32_t>(dest, tg));
++			}
++		} else if (section == SECTION::M17_NXDN) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_m17NXDNEnable = ::atoi(value) == 1;
++			} else if (::strcmp(key, "Dest") == 0) {
++				char* p = ::strrchr(value, '=');
++				if (p == nullptr)
++					continue;
++				*p = '\0';
++
++				std::string dest = getString(value);
++				if (dest.empty())
++					continue;
++
++				uint16_t tg = uint16_t(::atoi(p + 1U));
++#if defined(TRACE_CONFIG)
++				if (m_m17NXDNEnable)
++					::fprintf(stdout, "M17 => NXDN, mapping \"%s\" to TG%u\n", dest.c_str(), tg);
++#endif
++				m_m17NXDNDests.push_back(std::pair<std::string, uint16_t>(dest, tg));
++			}
++		} else if (section == SECTION::M17_M17) {
++			if (::strcmp(key, "Enable") == 0) {
++				m_m17M17Enable = ::atoi(value) == 1;
++#if defined(TRACE_CONFIG)
++				if (m_m17M17Enable)
++					::fprintf(stdout, "M17 => M17, mapping remainder\n");
++#endif
++			}
++		} else if (section == SECTION::M17_NETWORK_RF) {
++			if (::strcmp(key, "RemoteAddress") == 0)
++				m_m17RFRemoteAddress = value;
++			else if (::strcmp(key, "RemotePort") == 0)
++				m_m17RFRemotePort = uint16_t(::atoi(value));
++			else if (::strcmp(key, "LocalAddress") == 0)
++				m_m17RFLocalAddress = value;
++			else if (::strcmp(key, "LocalPort") == 0)
++				m_m17RFLocalPort = uint16_t(::atoi(value));
++			else if (::strcmp(key, "Debug") == 0)
++				m_m17RFDebug = ::atoi(value) == 1;
++		} else if (section == SECTION::M17_NETWORK_NET) {
++			if (::strcmp(key, "RemoteAddress") == 0)
++				m_m17NetRemoteAddress = value;
++			else if (::strcmp(key, "RemotePort") == 0)
++				m_m17NetRemotePort = uint16_t(::atoi(value));
++			else if (::strcmp(key, "LocalAddress") == 0)
++				m_m17NetLocalAddress = value;
++			else if (::strcmp(key, "LocalPort") == 0)
++				m_m17NetLocalPort = uint16_t(::atoi(value));
++			else if (::strcmp(key, "Debug") == 0)
++				m_m17NetDebug = ::atoi(value) == 1;
++			else if (::strcmp(key, "GatewayMQTTName") == 0)
++				m_m17GatewayName = value;
+ 		}
+ 	}
+ 
+@@ -1979,6 +2309,161 @@ bool CConf::getFMNetDebug() const
+ 	return m_fmNetDebug;
+ }
+ 
++bool CConf::getDStarM17Enable() const
++{
++	return m_dstarM17Enable;
++}
++
++bool CConf::getDMRM17Enable() const
++{
++	return m_dmrM17Enable;
++}
++
++bool CConf::getYSFM17Enable() const
++{
++	return m_ysfM17Enable;
++}
++
++bool CConf::getP25M17Enable() const
++{
++	return m_p25M17Enable;
++}
++
++bool CConf::getNXDNM17Enable() const
++{
++	return m_nxdnM17Enable;
++}
++
++std::vector<std::pair<std::string, std::string>> CConf::getDStarM17Dests() const
++{
++	return m_dstarM17Dests;
++}
++
++std::vector<std::tuple<uint8_t, uint32_t, std::string>> CConf::getDMRM17TGs() const
++{
++	return m_dmrM17TGs;
++}
++
++std::vector<std::pair<uint8_t, std::string>> CConf::getYSFM17DGIds() const
++{
++	return m_ysfM17DGIds;
++}
++
++std::vector<std::pair<uint32_t, std::string>> CConf::getP25M17TGs() const
++{
++	return m_p25M17TGs;
++}
++
++std::vector<std::pair<uint16_t, std::string>> CConf::getNXDNM17TGs() const
++{
++	return m_nxdnM17TGs;
++}
++
++bool CConf::getM17DStarEnable() const
++{
++	return m_m17DStarEnable;
++}
++
++bool CConf::getM17DMREnable() const
++{
++	return m_m17DMREnable;
++}
++
++bool CConf::getM17YSFEnable() const
++{
++	return m_m17YSFEnable;
++}
++
++bool CConf::getM17P25Enable() const
++{
++	return m_m17P25Enable;
++}
++
++bool CConf::getM17NXDNEnable() const
++{
++	return m_m17NXDNEnable;
++}
++
++bool CConf::getM17M17Enable() const
++{
++	return m_m17M17Enable;
++}
++
++std::vector<std::pair<std::string, std::string>> CConf::getM17DStarDests() const
++{
++	return m_m17DStarDests;
++}
++
++std::vector<std::tuple<std::string, uint8_t, uint32_t>> CConf::getM17DMRDests() const
++{
++	return m_m17DMRDests;
++}
++
++std::vector<std::pair<std::string, uint8_t>> CConf::getM17YSFDests() const
++{
++	return m_m17YSFDests;
++}
++
++std::vector<std::pair<std::string, uint32_t>> CConf::getM17P25Dests() const
++{
++	return m_m17P25Dests;
++}
++
++std::vector<std::pair<std::string, uint16_t>> CConf::getM17NXDNDests() const
++{
++	return m_m17NXDNDests;
++}
++
++std::string CConf::getM17RFRemoteAddress() const
++{
++	return m_m17RFRemoteAddress;
++}
++
++uint16_t CConf::getM17RFRemotePort() const
++{
++	return m_m17RFRemotePort;
++}
++
++std::string CConf::getM17RFLocalAddress() const
++{
++	return m_m17RFLocalAddress;
++}
++
++uint16_t CConf::getM17RFLocalPort() const
++{
++	return m_m17RFLocalPort;
++}
++
++bool CConf::getM17RFDebug() const
++{
++	return m_m17RFDebug;
++}
++
++std::string CConf::getM17NetRemoteAddress() const
++{
++	return m_m17NetRemoteAddress;
++}
++
++uint16_t CConf::getM17NetRemotePort() const
++{
++	return m_m17NetRemotePort;
++}
++
++std::string CConf::getM17NetLocalAddress() const
++{
++	return m_m17NetLocalAddress;
++}
++
++uint16_t CConf::getM17NetLocalPort() const
++{
++	return m_m17NetLocalPort;
++}
++
++bool CConf::getM17NetDebug() const
++{
++	return m_m17NetDebug;
++}
++
+ std::string CConf::getString(const char* text) const
+ {
+ 	assert(text != nullptr);
+@@ -2005,3 +2490,98 @@ std::pair<uint8_t, uint32_t> CConf::getSlotTG(char* text) const
+ 
+ 	return std::pair<uint8_t, uint32_t>(slot, id);
+ }
++
++// A quoted string mapped to a quoted string, "A"="B". When both ends are
++// quoted the reader has already taken the outer quotes off, leaving A"="B.
++// A DG-ID, or a YSF or FCS reflector ("YSF:21493", "FCS:00112") which is
++// given a number above the DG-IDs, YSF_REFLECTOR_DGID and up
++uint8_t CConf::getDGId(const std::string& text)
++{
++	if ((text.compare(0U, 4U, "YSF:") == 0) || (text.compare(0U, 4U, "FCS:") == 0)) {
++		std::string number = text.substr(4U);
++		if (number.empty() || (number.find_first_not_of("0123456789") != std::string::npos))
++			return INVALID_DGID;
++
++		// FCS reflectors may be written as three digits
++		if ((text.compare(0U, 4U, "FCS:") == 0) && (number.size() == 3U))
++			number = "00" + number;
++		if (number.size() != 5U)
++			return INVALID_DGID;
++
++		std::string target = text.substr(0U, 4U) + number;
++
++		for (unsigned int i = 0U; i < m_ysfReflectors.size(); i++) {
++			if (m_ysfReflectors.at(i) == target)
++				return uint8_t(YSF_REFLECTOR_DGID + i);
++		}
++
++		if ((YSF_REFLECTOR_DGID + m_ysfReflectors.size()) >= INVALID_DGID)
++			return INVALID_DGID;
++
++		m_ysfReflectors.push_back(target);
++
++		return uint8_t(YSF_REFLECTOR_DGID + m_ysfReflectors.size() - 1U);
++	}
++
++	int dgId = ::atoi(text.c_str());
++	if ((dgId < 0) || (dgId > 99))
++		return INVALID_DGID;
++
++	return uint8_t(dgId);
++}
++
++std::string CConf::getDStarGatewayName() const
++{
++	return m_dstarGatewayName;
++}
++
++std::string CConf::getDStarReconnect() const
++{
++	return m_dstarReconnect;
++}
++
++std::string CConf::getYSFGatewayName() const
++{
++	return m_ysfGatewayName;
++}
++
++std::string CConf::getM17GatewayName() const
++{
++	return m_m17GatewayName;
++}
++
++std::vector<std::string> CConf::getYSFReflectors() const
++{
++	return m_ysfReflectors;
++}
++
++std::vector<std::tuple<uint8_t, uint32_t, uint32_t>> CConf::getDMRYSFRanges() const
++{
++	return m_dmrYSFRanges;
++}
++
++bool CConf::getStringPair(char* text, std::string& first, std::string& second) const
++{
++	assert(text != nullptr);
++
++	char* p = ::strstr(text, "\"=\"");
++	if (p != nullptr) {
++		*p = '\0';
++		first  = getString(text);
++		second = getString(p + 3U);
++	} else {
++		p = ::strchr(text, '=');
++		if (p == nullptr)
++			return false;
++		*p = '\0';
++		first  = getString(text);
++		second = getString(p + 1U);
++	}
++
++	if (!first.empty() && first.front() == '"')
++		first.erase(0U, 1U);
++	if (!second.empty() && second.back() == '"')
++		second.pop_back();
++
++	return !first.empty() && !second.empty();
++}
+diff --git a/Conf.h b/Conf.h
+index 0547a49..39b1323 100644
+--- a/Conf.h
++++ b/Conf.h
+@@ -200,6 +200,49 @@ public:
+ 	bool         getNXDNFMEnable() const;
+ 	uint16_t     getNXDNFMTG() const;
+ 
++	// The D-Star to M17 section
++	bool         getDStarM17Enable() const;
++	std::vector<std::pair<std::string, std::string>> getDStarM17Dests() const;
++
++	// The DMR to M17 section
++	bool         getDMRM17Enable() const;
++	std::vector<std::tuple<uint8_t, uint32_t, std::string>> getDMRM17TGs() const;
++
++	// The YSF to M17 section
++	bool         getYSFM17Enable() const;
++	std::vector<std::pair<uint8_t, std::string>> getYSFM17DGIds() const;
++
++	// The P25 to M17 section
++	bool         getP25M17Enable() const;
++	std::vector<std::pair<uint32_t, std::string>> getP25M17TGs() const;
++
++	// The NXDN to M17 section
++	bool         getNXDNM17Enable() const;
++	std::vector<std::pair<uint16_t, std::string>> getNXDNM17TGs() const;
++
++	// The M17 to D-Star section
++	bool         getM17DStarEnable() const;
++	std::vector<std::pair<std::string, std::string>> getM17DStarDests() const;
++
++	// The M17 to DMR section
++	bool         getM17DMREnable() const;
++	std::vector<std::tuple<std::string, uint8_t, uint32_t>> getM17DMRDests() const;
++
++	// The M17 to System Fusion section
++	bool         getM17YSFEnable() const;
++	std::vector<std::pair<std::string, uint8_t>> getM17YSFDests() const;
++
++	// The M17 to P25 section
++	bool         getM17P25Enable() const;
++	std::vector<std::pair<std::string, uint32_t>> getM17P25Dests() const;
++
++	// The M17 to NXDN section
++	bool         getM17NXDNEnable() const;
++	std::vector<std::pair<std::string, uint16_t>> getM17NXDNDests() const;
++
++	// The M17 to M17 section
++	bool         getM17M17Enable() const;
++
+ 	// The FM to D-Star section
+ 	bool         getFMDStarEnable() const;
+ 
+@@ -302,6 +345,28 @@ public:
+ 	uint16_t     getFMNetLocalPort() const;
+ 	bool         getFMNetDebug() const;
+ 
++	// The M17 RF Network section
++	std::string  getM17RFRemoteAddress() const;
++	uint16_t     getM17RFRemotePort() const;
++	std::string  getM17RFLocalAddress() const;
++	uint16_t     getM17RFLocalPort() const;
++	bool         getM17RFDebug() const;
++
++	// The M17 Net Network section
++	std::string  getM17NetRemoteAddress() const;
++	uint16_t     getM17NetRemotePort() const;
++	std::string  getM17NetLocalAddress() const;
++	uint16_t     getM17NetLocalPort() const;
++	bool         getM17NetDebug() const;
++
++	// Reflector targets, the gateways' MQTT names
++	std::string  getDStarGatewayName() const;
++	std::string  getDStarReconnect() const;
++	std::string  getYSFGatewayName() const;
++	std::string  getM17GatewayName() const;
++	std::vector<std::string> getYSFReflectors() const;
++	std::vector<std::tuple<uint8_t, uint32_t, uint32_t>> getDMRYSFRanges() const;
++
+ private:
+ 	std::string  m_file;
+ 
+@@ -517,8 +582,53 @@ private:
+ 	uint16_t     m_fmNetLocalPort;
+ 	bool         m_fmNetDebug;
+ 
++	bool         m_dstarM17Enable;
++	std::vector<std::pair<std::string, std::string>> m_dstarM17Dests;
++	bool         m_dmrM17Enable;
++	std::vector<std::tuple<uint8_t, uint32_t, std::string>> m_dmrM17TGs;
++	bool         m_ysfM17Enable;
++	std::vector<std::pair<uint8_t, std::string>> m_ysfM17DGIds;
++	bool         m_p25M17Enable;
++	std::vector<std::pair<uint32_t, std::string>> m_p25M17TGs;
++	bool         m_nxdnM17Enable;
++	std::vector<std::pair<uint16_t, std::string>> m_nxdnM17TGs;
++
++	bool         m_m17DStarEnable;
++	std::vector<std::pair<std::string, std::string>> m_m17DStarDests;
++	bool         m_m17DMREnable;
++	std::vector<std::tuple<std::string, uint8_t, uint32_t>> m_m17DMRDests;
++	bool         m_m17YSFEnable;
++	std::vector<std::pair<std::string, uint8_t>> m_m17YSFDests;
++	bool         m_m17P25Enable;
++	std::vector<std::pair<std::string, uint32_t>> m_m17P25Dests;
++	bool         m_m17NXDNEnable;
++	std::vector<std::pair<std::string, uint16_t>> m_m17NXDNDests;
++	bool         m_m17M17Enable;
++
++	std::string  m_m17RFRemoteAddress;
++	uint16_t     m_m17RFRemotePort;
++	std::string  m_m17RFLocalAddress;
++	uint16_t     m_m17RFLocalPort;
++	bool         m_m17RFDebug;
++
++	std::string  m_m17NetRemoteAddress;
++	uint16_t     m_m17NetRemotePort;
++	std::string  m_m17NetLocalAddress;
++	uint16_t     m_m17NetLocalPort;
++	bool         m_m17NetDebug;
++
++	std::string  m_dstarGatewayName;
++	std::string  m_dstarReconnect;
++	std::string  m_ysfGatewayName;
++	std::string  m_m17GatewayName;
++
++	std::vector<std::string> m_ysfReflectors;
++	std::vector<std::tuple<uint8_t, uint32_t, uint32_t>> m_dmrYSFRanges;
++
++	uint8_t getDGId(const std::string& text);
+ 	std::string getString(const char* text) const;
+ 	std::pair<uint8_t, uint32_t> getSlotTG(char* text) const;
++	bool getStringPair(char* text, std::string& first, std::string& second) const;
+ };
+ 
+ #endif
+diff --git a/Defines.h b/Defines.h
+index 6ef955e..29bbb8d 100644
+--- a/Defines.h
++++ b/Defines.h
+@@ -21,6 +21,10 @@
+ 
+ #include <cstdint>
+ 
++// DG-IDs from here up stand for the YSF and FCS reflector targets
++const uint8_t YSF_REFLECTOR_DGID = 100U;
++const uint8_t INVALID_DGID       = 0xFFU;
++
+ enum class DATA_MODE {
+ 	NONE,
+ 	DSTAR,
+@@ -28,7 +32,8 @@ enum class DATA_MODE {
+ 	YSF,
+ 	P25,
+ 	NXDN,
+-	FM
++	FM,
++	M17
+ };
+ 
+ enum class DIRECTION {
+diff --git a/M17Defines.h b/M17Defines.h
+new file mode 100644
+index 0000000..42ea03a
+--- /dev/null
++++ b/M17Defines.h
+@@ -0,0 +1,62 @@
++/*
++ *   Copyright (C) 2020,2021,2023,2024,2026 by Jonathan Naylor G4KLX
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#if !defined(M17Defines_H)
++#define	M17Defines_H
++
++#include <cstdint>
++
++// The network frame shared by MMDVM-Host and M17Gateway:
++// "M17 ", stream id (2), LSF without its CRC (28), FN (2), payload (16), CRC (2)
++const uint16_t M17_NETWORK_FRAME_LENGTH = 54U;
++
++const uint16_t M17_STREAM_ID_POS = 4U;
++const uint16_t M17_LSF_POS       = 6U;
++const uint16_t M17_DST_POS       = 6U;
++const uint16_t M17_SRC_POS       = 12U;
++const uint16_t M17_TYPE_POS      = 18U;
++const uint16_t M17_META_POS      = 20U;
++const uint16_t M17_FN_POS        = 34U;
++const uint16_t M17_PAYLOAD_POS   = 36U;
++const uint16_t M17_CRC_POS       = 52U;
++
++const uint16_t M17_CALLSIGN_LENGTH_BYTES = 6U;
++const uint16_t M17_META_LENGTH_BYTES     = 14U;
++const uint16_t M17_PAYLOAD_LENGTH_BYTES  = 16U;
++
++// A Codec 2 3200 frame is 20 ms, two to each M17 frame
++const uint16_t M17_3200_AUDIO_LENGTH_BYTES = 8U;
++
++const uint8_t M17_3200_SILENCE[] = { 0x01U, 0x00U, 0x09U, 0x43U, 0x9CU, 0xE4U, 0x21U, 0x08U };
++
++const uint8_t M17_STREAM_TYPE = 1U;
++
++const uint8_t M17_DATA_TYPE_VOICE = 0x02U;
++
++const uint8_t M17_ENCRYPTION_TYPE_NONE = 0x00U;
++
++const uint8_t M17_ENCRYPTION_SUB_TYPE_CALLSIGNS = 0x02U;
++
++// The highest frame number, the top bit marks the end of the stream
++const uint16_t M17_FN_MASK = 0x7FFFU;
++const uint16_t M17_FN_EOT  = 0x8000U;
++
++// Network packet data (SMS and others), passed through
++const uint16_t M17_PACKET_MAX_LENGTH = 4U + 30U + 825U;
++
++#endif
+diff --git a/M17Network.cpp b/M17Network.cpp
+new file mode 100644
+index 0000000..0125038
+--- /dev/null
++++ b/M17Network.cpp
+@@ -0,0 +1,533 @@
++/*
++ *   Copyright (C) 2020,2021,2023,2024,2026 by Jonathan Naylor G4KLX
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#include "M17Network.h"
++#include "TranscoderDefines.h"
++#include "M17Defines.h"
++#include "Utils.h"
++#include "Log.h"
++
++#include <cstdio>
++#include <cassert>
++#include <cstring>
++
++const std::string M17_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
++
++const unsigned int BUFFER_LENGTH = 1000U;
++
++const uint16_t CRC16_TABLE[] = {0x0000U, 0x5935U, 0xB26AU, 0xEB5FU, 0x3DE1U, 0x64D4U, 0x8F8BU, 0xD6BEU, 0x7BC2U, 0x22F7U, 0xC9A8U,
++			       0x909DU, 0x4623U, 0x1F16U, 0xF449U, 0xAD7CU, 0xF784U, 0xAEB1U, 0x45EEU, 0x1CDBU, 0xCA65U, 0x9350U,
++			       0x780FU, 0x213AU, 0x8C46U, 0xD573U, 0x3E2CU, 0x6719U, 0xB1A7U, 0xE892U, 0x03CDU, 0x5AF8U, 0xB63DU,
++			       0xEF08U, 0x0457U, 0x5D62U, 0x8BDCU, 0xD2E9U, 0x39B6U, 0x6083U, 0xCDFFU, 0x94CAU, 0x7F95U, 0x26A0U,
++			       0xF01EU, 0xA92BU, 0x4274U, 0x1B41U, 0x41B9U, 0x188CU, 0xF3D3U, 0xAAE6U, 0x7C58U, 0x256DU, 0xCE32U,
++			       0x9707U, 0x3A7BU, 0x634EU, 0x8811U, 0xD124U, 0x079AU, 0x5EAFU, 0xB5F0U, 0xECC5U, 0x354FU, 0x6C7AU,
++			       0x8725U, 0xDE10U, 0x08AEU, 0x519BU, 0xBAC4U, 0xE3F1U, 0x4E8DU, 0x17B8U, 0xFCE7U, 0xA5D2U, 0x736CU,
++			       0x2A59U, 0xC106U, 0x9833U, 0xC2CBU, 0x9BFEU, 0x70A1U, 0x2994U, 0xFF2AU, 0xA61FU, 0x4D40U, 0x1475U,
++			       0xB909U, 0xE03CU, 0x0B63U, 0x5256U, 0x84E8U, 0xDDDDU, 0x3682U, 0x6FB7U, 0x8372U, 0xDA47U, 0x3118U,
++			       0x682DU, 0xBE93U, 0xE7A6U, 0x0CF9U, 0x55CCU, 0xF8B0U, 0xA185U, 0x4ADAU, 0x13EFU, 0xC551U, 0x9C64U,
++			       0x773BU, 0x2E0EU, 0x74F6U, 0x2DC3U, 0xC69CU, 0x9FA9U, 0x4917U, 0x1022U, 0xFB7DU, 0xA248U, 0x0F34U,
++			       0x5601U, 0xBD5EU, 0xE46BU, 0x32D5U, 0x6BE0U, 0x80BFU, 0xD98AU, 0x6A9EU, 0x33ABU, 0xD8F4U, 0x81C1U,
++			       0x577FU, 0x0E4AU, 0xE515U, 0xBC20U, 0x115CU, 0x4869U, 0xA336U, 0xFA03U, 0x2CBDU, 0x7588U, 0x9ED7U,
++			       0xC7E2U, 0x9D1AU, 0xC42FU, 0x2F70U, 0x7645U, 0xA0FBU, 0xF9CEU, 0x1291U, 0x4BA4U, 0xE6D8U, 0xBFEDU,
++			       0x54B2U, 0x0D87U, 0xDB39U, 0x820CU, 0x6953U, 0x3066U, 0xDCA3U, 0x8596U, 0x6EC9U, 0x37FCU, 0xE142U,
++			       0xB877U, 0x5328U, 0x0A1DU, 0xA761U, 0xFE54U, 0x150BU, 0x4C3EU, 0x9A80U, 0xC3B5U, 0x28EAU, 0x71DFU,
++			       0x2B27U, 0x7212U, 0x994DU, 0xC078U, 0x16C6U, 0x4FF3U, 0xA4ACU, 0xFD99U, 0x50E5U, 0x09D0U, 0xE28FU,
++			       0xBBBAU, 0x6D04U, 0x3431U, 0xDF6EU, 0x865BU, 0x5FD1U, 0x06E4U, 0xEDBBU, 0xB48EU, 0x6230U, 0x3B05U,
++			       0xD05AU, 0x896FU, 0x2413U, 0x7D26U, 0x9679U, 0xCF4CU, 0x19F2U, 0x40C7U, 0xAB98U, 0xF2ADU, 0xA855U,
++			       0xF160U, 0x1A3FU, 0x430AU, 0x95B4U, 0xCC81U, 0x27DEU, 0x7EEBU, 0xD397U, 0x8AA2U, 0x61FDU, 0x38C8U,
++			       0xEE76U, 0xB743U, 0x5C1CU, 0x0529U, 0xE9ECU, 0xB0D9U, 0x5B86U, 0x02B3U, 0xD40DU, 0x8D38U, 0x6667U,
++			       0x3F52U, 0x922EU, 0xCB1BU, 0x2044U, 0x7971U, 0xAFCFU, 0xF6FAU, 0x1DA5U, 0x4490U, 0x1E68U, 0x475DU,
++			       0xAC02U, 0xF537U, 0x2389U, 0x7ABCU, 0x91E3U, 0xC8D6U, 0x65AAU, 0x3C9FU, 0xD7C0U, 0x8EF5U, 0x584BU,
++			       0x017EU, 0xEA21U, 0xB314U};
++
++CM17Network::CM17Network(NETWORK network, const std::string& localAddress, uint16_t localPort, const std::string& remoteAddress, uint16_t remotePort, bool debug) :
++m_network(network),
++m_socket(localAddress, localPort),
++m_addr(),
++m_addrLen(0U),
++m_debug(debug),
++m_outId(0U),
++m_outFN(0U),
++m_inId(0U),
++m_buffer(1000U, "M17 Network"),
++m_packets(2000U, "M17 Network Packets"),
++m_random(),
++m_pingTimer(1000U, 5U),
++m_lsf(nullptr),
++m_audio(nullptr),
++m_audioCount(0U),
++m_frame(nullptr),
++m_framePending(false),
++m_hasMeta(false)
++{
++	assert(localPort > 0U);
++	assert(!remoteAddress.empty());
++	assert(remotePort > 0U);
++
++	if (CUDPSocket::lookup(remoteAddress, remotePort, m_addr, m_addrLen) != 0)
++		m_addrLen = 0U;
++
++	m_lsf   = new uint8_t[M17_PAYLOAD_POS - M17_LSF_POS];
++	m_audio = new uint8_t[M17_PAYLOAD_LENGTH_BYTES];
++	m_frame = new uint8_t[M17_NETWORK_FRAME_LENGTH];
++
++	std::random_device rd;
++	std::mt19937 mt(rd());
++	m_random = mt;
++}
++
++CM17Network::~CM17Network()
++{
++	delete[] m_lsf;
++	delete[] m_audio;
++	delete[] m_frame;
++}
++
++bool CM17Network::open()
++{
++	if (m_addrLen == 0U) {
++		if (m_network == NETWORK::RF)
++			LogError("Unable to resolve the address of the M17 RF network");
++		else
++			LogError("Unable to resolve the address of the M17 Net network");
++		return false;
++	}
++
++	if (m_network == NETWORK::RF)
++		LogMessage("Opening the M17 RF network");
++	else
++		LogMessage("Opening the M17 Net network");
++
++	bool ret = m_socket.open(m_addr);
++	if (!ret)
++		return false;
++
++	m_pingTimer.start();
++
++	return true;
++}
++
++bool CM17Network::writeRaw(CMetaData& data)
++{
++	if (m_addrLen == 0U)
++		return false;
++
++	uint8_t buffer[100U];
++	uint16_t length = data.getRaw(buffer);
++
++	if (length == 0U)
++		return true;
++
++	if (m_debug) {
++		if (m_network == NETWORK::RF)
++			CUtils::dump(1U, "M17 RF Network Raw Sent", buffer, length);
++		else
++			CUtils::dump(1U, "M17 Net Network Raw Sent", buffer, length);
++	}
++
++	return m_socket.write(buffer, length, m_addr, m_addrLen);
++}
++
++bool CM17Network::writeData(CMetaData& data)
++{
++	if (m_addrLen == 0U)
++		return false;
++
++	// Two Codec 2 frames go in each M17 frame
++	if (m_audioCount == 0U) {
++		::memcpy(m_audio + 0U,                          M17_3200_SILENCE, M17_3200_AUDIO_LENGTH_BYTES);
++		::memcpy(m_audio + M17_3200_AUDIO_LENGTH_BYTES, M17_3200_SILENCE, M17_3200_AUDIO_LENGTH_BYTES);
++
++		if (data.hasData()) {
++			data.getData(m_audio + 0U);
++			m_audioCount = 1U;
++		}
++
++		if (!data.isEnd())
++			return true;
++	} else {
++		if (data.hasData()) {
++			data.getData(m_audio + M17_3200_AUDIO_LENGTH_BYTES);
++			m_audioCount = 0U;
++		} else if (!data.isEnd()) {
++			return true;
++		}
++	}
++
++	m_audioCount = 0U;
++
++	if (m_outId == 0U) {
++		std::uniform_int_distribution<uint16_t> dist(0x0001U, 0xFFFEU);
++		m_outId = dist(m_random);
++		m_outFN = 0U;
++
++		createLSF(data);
++	}
++
++	uint8_t buffer[M17_NETWORK_FRAME_LENGTH];
++
++	buffer[0U] = 'M';
++	buffer[1U] = '1';
++	buffer[2U] = '7';
++	buffer[3U] = ' ';
++
++	buffer[M17_STREAM_ID_POS + 0U] = (m_outId >> 8) & 0xFFU;
++	buffer[M17_STREAM_ID_POS + 1U] = (m_outId >> 0) & 0xFFU;
++
++	::memcpy(buffer + M17_LSF_POS, m_lsf, M17_FN_POS - M17_LSF_POS);
++
++	uint16_t fn = m_outFN & M17_FN_MASK;
++	if (data.isEnd())
++		fn |= M17_FN_EOT;
++
++	buffer[M17_FN_POS + 0U] = (fn >> 8) & 0xFFU;
++	buffer[M17_FN_POS + 1U] = (fn >> 0) & 0xFFU;
++
++	m_outFN++;
++
++	::memcpy(buffer + M17_PAYLOAD_POS, m_audio, M17_PAYLOAD_LENGTH_BYTES);
++
++	addCRC(buffer);
++
++	if (m_debug) {
++		if (m_network == NETWORK::RF)
++			CUtils::dump(1U, "M17 RF Network Data Sent", buffer, M17_NETWORK_FRAME_LENGTH);
++		else
++			CUtils::dump(1U, "M17 Net Network Data Sent", buffer, M17_NETWORK_FRAME_LENGTH);
++	}
++
++	return m_socket.write(buffer, M17_NETWORK_FRAME_LENGTH, m_addr, m_addrLen);
++}
++
++void CM17Network::createLSF(const CMetaData& data)
++{
++	::memset(m_lsf, 0x00U, M17_FN_POS - M17_LSF_POS);
++
++	std::string src, dst;
++	data.getM17(m_network, src, dst);
++
++	encodeCallsign(dst, m_lsf + (M17_DST_POS - M17_LSF_POS));
++	encodeCallsign(src, m_lsf + (M17_SRC_POS - M17_LSF_POS));
++
++	// TYPE: a voice stream, Codec 2 3200, not encrypted, CAN 0
++	uint8_t* type = m_lsf + (M17_TYPE_POS - M17_LSF_POS);
++	type[0U] = 0x00U;
++	type[1U] = M17_STREAM_TYPE | (M17_DATA_TYPE_VOICE << 1) | (M17_ENCRYPTION_TYPE_NONE << 3);
++
++	// Toward MMDVM-Host the original callsign also goes in the META field,
++	// as M17Gateway does, since the Host puts its own callsign in the source
++	if (m_network == NETWORK::RF) {
++		type[1U] |= (M17_ENCRYPTION_SUB_TYPE_CALLSIGNS << 5);
++		encodeCallsign(src, m_lsf + (M17_META_POS - M17_LSF_POS));
++	}
++}
++
++void CM17Network::clock(unsigned int ms)
++{
++	m_pingTimer.clock(ms);
++	if (m_pingTimer.isRunning() && m_pingTimer.hasExpired()) {
++		writePing();
++		m_pingTimer.start();
++	}
++
++	uint8_t buffer[BUFFER_LENGTH];
++
++	sockaddr_storage address;
++	size_t addrLen;
++	int length = m_socket.read(buffer, BUFFER_LENGTH, address, addrLen);
++	if (length <= 0)
++		return;
++
++	if (!CUDPSocket::match(m_addr, address)) {
++		if (m_network == NETWORK::RF)
++			LogMessage("M17 RF packet received from an invalid source");
++		else
++			LogMessage("M17 Net packet received from an invalid source");
++		return;
++	}
++
++	if (m_debug) {
++		if (m_network == NETWORK::RF)
++			CUtils::dump(1U, "M17 RF Network Data Received", buffer, length);
++		else
++			CUtils::dump(1U, "M17 Net Network Data Received", buffer, length);
++	}
++
++	if ((length == 4) && (::memcmp(buffer, "PING", 4U) == 0))
++		return;
++
++	if (::memcmp(buffer, "M17P", 4U) == 0) {
++		if ((length > int(M17_PACKET_MAX_LENGTH)) || !m_packets.hasSpace(uint16_t(length + 2))) {
++			LogWarning("M17 packet data dropped");
++			return;
++		}
++
++		uint8_t len[2U];
++		len[0U] = (length >> 8) & 0xFFU;
++		len[1U] = (length >> 0) & 0xFFU;
++		m_packets.add(len, 2U);
++		m_packets.add(buffer, length);
++		return;
++	}
++
++	if ((::memcmp(buffer, "M17 ", 4U) != 0) || (length < int(M17_NETWORK_FRAME_LENGTH)))
++		return;
++
++	uint16_t id = (buffer[M17_STREAM_ID_POS + 0U] << 8) | (buffer[M17_STREAM_ID_POS + 1U] << 0);
++	uint16_t fn = (buffer[M17_FN_POS + 0U] << 8)        | (buffer[M17_FN_POS + 1U] << 0);
++
++	if (m_inId == 0U) {
++		// Don't start on the end of a stream
++		if ((fn & M17_FN_EOT) == M17_FN_EOT)
++			return;
++		m_inId = id;
++	} else if (id != m_inId) {
++		return;
++	}
++
++	// The end of this stream, the next one may be a new one
++	if ((fn & M17_FN_EOT) == M17_FN_EOT)
++		m_inId = 0U;
++
++	m_buffer.add(buffer, M17_NETWORK_FRAME_LENGTH);
++}
++
++bool CM17Network::read(CMetaData& data)
++{
++	if (m_audioCount == 1U) {
++		data.setData(m_audio + M17_3200_AUDIO_LENGTH_BYTES);
++		m_audioCount = 0U;
++		return true;
++	}
++
++	uint8_t* buffer = m_frame;
++
++	if (m_framePending) {
++		m_framePending = false;
++	} else {
++		if (m_buffer.empty())
++			return false;
++
++		m_buffer.get(buffer, M17_NETWORK_FRAME_LENGTH);
++
++		data.setRaw(buffer, M17_NETWORK_FRAME_LENGTH);
++	}
++
++	if (!m_hasMeta) {
++		std::string src, dst;
++		decodeCallsign(buffer + M17_SRC_POS, src);
++		decodeCallsign(buffer + M17_DST_POS, dst);
++
++		// Only Codec 2 3200 voice without encryption can be transcoded
++		uint8_t type   = buffer[M17_TYPE_POS + 1U];
++		bool    stream = (type & 0x01U) == M17_STREAM_TYPE;
++		bool    voice  = ((type >> 1) & 0x03U) == M17_DATA_TYPE_VOICE;
++		bool    clear  = ((type >> 3) & 0x03U) == M17_ENCRYPTION_TYPE_NONE;
++
++		data.setM17(m_network, src, dst, stream && voice && clear);
++
++		m_hasMeta = true;
++
++		// The transcoder is set up once the metadata has been seen, so the
++		// audio of this first frame is handed over on the next read
++		m_framePending = true;
++		return true;
++	}
++
++	uint16_t fn = (buffer[M17_FN_POS + 0U] << 8) | (buffer[M17_FN_POS + 1U] << 0);
++	if ((fn & M17_FN_EOT) == M17_FN_EOT) {
++		// The audio in the last frame is usually silence and is dropped
++		data.setEnd();
++		return true;
++	}
++
++	::memcpy(m_audio, buffer + M17_PAYLOAD_POS, M17_PAYLOAD_LENGTH_BYTES);
++	m_audioCount = 1U;
++
++	data.setData(m_audio + 0U);
++
++	return true;
++}
++
++bool CM17Network::read()
++{
++	if (m_buffer.empty())
++		return false;
++
++	uint8_t buffer[M17_NETWORK_FRAME_LENGTH];
++	m_buffer.get(buffer, M17_NETWORK_FRAME_LENGTH);
++
++	return true;
++}
++
++uint16_t CM17Network::readPacket(uint8_t* data)
++{
++	assert(data != nullptr);
++
++	if (m_packets.empty())
++		return 0U;
++
++	uint8_t len[2U];
++	m_packets.get(len, 2U);
++
++	uint16_t length = (len[0U] << 8) | (len[1U] << 0);
++	m_packets.get(data, length);
++
++	return length;
++}
++
++bool CM17Network::writePacket(const uint8_t* data, uint16_t length)
++{
++	assert(data != nullptr);
++	assert(length > 0U);
++
++	if (m_addrLen == 0U)
++		return false;
++
++	if (m_debug) {
++		if (m_network == NETWORK::RF)
++			CUtils::dump(1U, "M17 RF Network Packet Sent", data, length);
++		else
++			CUtils::dump(1U, "M17 Net Network Packet Sent", data, length);
++	}
++
++	return m_socket.write(data, length, m_addr, m_addrLen);
++}
++
++bool CM17Network::hasData()
++{
++	return m_buffer.hasData() || m_framePending || (m_audioCount > 0U);
++}
++
++void CM17Network::reset()
++{
++	m_outId      = 0U;
++	m_outFN      = 0U;
++	m_inId       = 0U;
++	m_hasMeta    = false;
++	m_audioCount = 0U;
++	m_framePending = false;
++	m_buffer.clear();
++}
++
++void CM17Network::close()
++{
++	m_socket.close();
++
++	if (m_network == NETWORK::RF)
++		LogMessage("Closing the M17 RF network");
++	else
++		LogMessage("Closing the M17 Net network");
++}
++
++void CM17Network::writePing()
++{
++	uint8_t buffer[4U];
++
++	buffer[0U] = 'P';
++	buffer[1U] = 'I';
++	buffer[2U] = 'N';
++	buffer[3U] = 'G';
++
++	m_socket.write(buffer, 4U, m_addr, m_addrLen);
++}
++
++// MMDVM-Host sends zeros here and nothing checks it, a real CRC does no harm
++void CM17Network::addCRC(uint8_t* data)
++{
++	assert(data != nullptr);
++
++	uint16_t crc = 0xFFFFU;
++	for (uint16_t i = 0U; i < M17_CRC_POS; i++)
++		crc = (crc << 8) ^ CRC16_TABLE[((crc >> 8) ^ uint16_t(data[i])) & 0x00FFU];
++
++	data[M17_CRC_POS + 0U] = (crc >> 8) & 0xFFU;
++	data[M17_CRC_POS + 1U] = (crc >> 0) & 0xFFU;
++}
++
++void CM17Network::encodeCallsign(const std::string& callsign, uint8_t* encoded)
++{
++	assert(encoded != nullptr);
++
++	std::string text = callsign;
++	text.erase(text.find_last_not_of(' ') + 1U);
++
++	if (text.empty() || (text == "ALL")) {
++		::memset(encoded, 0xFFU, M17_CALLSIGN_LENGTH_BYTES);
++		return;
++	}
++
++	size_t len = text.size();
++	if (len > 9U)
++		len = 9U;
++
++	uint64_t enc = 0ULL;
++	for (int i = int(len) - 1; i >= 0; i--) {
++		if ((i == 0) && (text[i] == '#')) {
++			enc += 262144000000000ULL;
++		} else {
++			size_t pos = M17_CHARS.find(text[i]);
++			if (pos == std::string::npos)
++				pos = 0U;
++
++			enc *= 40ULL;
++			enc += pos;
++		}
++	}
++
++	encoded[0U] = (enc >> 40) & 0xFFU;
++	encoded[1U] = (enc >> 32) & 0xFFU;
++	encoded[2U] = (enc >> 24) & 0xFFU;
++	encoded[3U] = (enc >> 16) & 0xFFU;
++	encoded[4U] = (enc >> 8)  & 0xFFU;
++	encoded[5U] = (enc >> 0)  & 0xFFU;
++}
++
++void CM17Network::decodeCallsign(const uint8_t* encoded, std::string& callsign)
++{
++	assert(encoded != nullptr);
++
++	callsign.clear();
++
++	uint64_t enc = (uint64_t(encoded[0U]) << 40) |
++	               (uint64_t(encoded[1U]) << 32) |
++	               (uint64_t(encoded[2U]) << 24) |
++	               (uint64_t(encoded[3U]) << 16) |
++	               (uint64_t(encoded[4U]) << 8)  |
++	               (uint64_t(encoded[5U]) << 0);
++
++	if (enc == 0xFFFFFFFFFFFFULL) {
++		callsign = "ALL";
++		return;
++	}
++
++	if (enc >= 268697600000000ULL)
++		return;
++
++	if (enc >= 262144000000000ULL) {
++		callsign = "#";
++		enc -= 262144000000000ULL;
++	}
++
++	while (enc > 0ULL) {
++		callsign += M17_CHARS[enc % 40ULL];
++		enc /= 40ULL;
++	}
++
++	callsign.erase(callsign.find_last_not_of(' ') + 1U);
++}
+diff --git a/M17Network.h b/M17Network.h
+new file mode 100644
+index 0000000..da0240d
+--- /dev/null
++++ b/M17Network.h
+@@ -0,0 +1,85 @@
++/*
++ *   Copyright (C) 2020,2021,2023,2024,2026 by Jonathan Naylor G4KLX
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#if !defined(M17Network_H)
++#define	M17Network_H
++
++#include "M17Defines.h"
++#include "RingBuffer.h"
++#include "UDPSocket.h"
++#include "Network.h"
++#include "Timer.h"
++
++#include <cstdint>
++#include <string>
++#include <random>
++
++class CM17Network : public INetwork {
++public:
++	CM17Network(NETWORK network, const std::string& localAddress, uint16_t localPort, const std::string& remoteAddress, uint16_t remotePort, bool debug);
++	virtual ~CM17Network();
++
++	virtual bool open();
++
++	virtual bool writeRaw(CMetaData& data);
++	virtual bool writeData(CMetaData& data);
++
++	virtual bool read(CMetaData& data);
++	virtual bool read();
++
++	virtual bool hasData();
++
++	virtual void reset();
++
++	virtual void close();
++
++	virtual void clock(unsigned int ms);
++
++	// M17 packet data (M17P), only passed straight through
++	uint16_t readPacket(uint8_t* data);
++	bool     writePacket(const uint8_t* data, uint16_t length);
++
++	static void encodeCallsign(const std::string& callsign, uint8_t* encoded);
++	static void decodeCallsign(const uint8_t* encoded, std::string& callsign);
++
++private:
++	NETWORK          m_network;
++	CUDPSocket       m_socket;
++	sockaddr_storage m_addr;
++	size_t           m_addrLen;
++	bool             m_debug;
++	uint16_t         m_outId;
++	uint16_t         m_outFN;
++	uint16_t         m_inId;
++	CRingBuffer<uint8_t> m_buffer;
++	CRingBuffer<uint8_t> m_packets;
++	std::mt19937     m_random;
++	CTimer           m_pingTimer;
++	uint8_t*         m_lsf;
++	uint8_t*         m_audio;
++	uint8_t          m_audioCount;
++	uint8_t*         m_frame;
++	bool             m_framePending;
++	bool             m_hasMeta;
++
++	void createLSF(const CMetaData& data);
++	void writePing();
++	static void addCRC(uint8_t* data);
++};
++
++#endif
+diff --git a/MMDVM-CrossMode.cpp b/MMDVM-CrossMode.cpp
+index 3fac74f..cac7b52 100644
+--- a/MMDVM-CrossMode.cpp
++++ b/MMDVM-CrossMode.cpp
+@@ -25,6 +25,7 @@
+ #include "YSFNetwork.h"
+ #include "DMRNetwork.h"
+ #include "FMNetwork.h"
++#include "M17Network.h"
+ #include "StopWatch.h"
+ #include "Version.h"
+ #include "Defines.h"
+@@ -130,6 +131,7 @@ int main(int argc, char** argv)
+ 
+ CMMDVMCrossMode::CMMDVMCrossMode(const std::string& fileName) :
+ m_conf(fileName),
++m_links(),
+ m_rfNetworks(),
+ m_netNetworks()
+ {
+@@ -207,11 +209,23 @@ int CMMDVMCrossMode::run()
+ 
+ 	std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>> subscriptions;
+ 
++	// Reflector targets: the gateways link over MQTT and report their links there
++	std::string dstarRepeater = m_conf.getCallsign() + "        ";
++	dstarRepeater = dstarRepeater.substr(0U, DSTAR_LONG_CALLSIGN_LENGTH - 1U) + m_conf.getDStarModule();
++	dstarRepeater = dstarRepeater.substr(0U, DSTAR_LONG_CALLSIGN_LENGTH);
++
++	m_links.setDStar(m_conf.getDStarGatewayName(), dstarRepeater, m_conf.getDStarReconnect());
++	m_links.setYSF(m_conf.getYSFGatewayName());
++	m_links.setM17(m_conf.getM17GatewayName());
++	m_links.addSubscriptions(subscriptions);
++
+ 	m_mqtt = new CMQTTConnection(m_conf.getMQTTAddress(), m_conf.getMQTTPort(), m_conf.getMQTTName(), m_conf.getMQTTAuthEnabled(), m_conf.getMQTTUsername(), m_conf.getMQTTPassword(), subscriptions, m_conf.getMQTTKeepalive());
+ 	ret = m_mqtt->open();
+ 	if (!ret)
+ 		return 1; 
+ 
++	m_links.setMQTT(m_mqtt);
++
+ #if !defined(_WIN32) && !defined(_WIN64)
+ 	if (m_daemon) {
+ 		::close(STDIN_FILENO);
+@@ -223,6 +237,10 @@ int CMMDVMCrossMode::run()
+ 
+ 	CMetaData data(m_conf.getCallsign(), m_conf.getDMRId(), m_conf.getNXDNId(), m_conf.getTranscoderDebug());
+ 
++	data.setReflectorLinks(&m_links);
++	data.setYSFReflectors(m_conf.getYSFReflectors());
++	data.setDMRYSFRanges(m_conf.getDMRYSFRanges());
++
+ 	std::string protocol = m_conf.getTranscoderProtocol();
+ 	if (protocol == "uart") {
+ 		data.setUARTConnection(m_conf.getTranscoderUARTPort(), m_conf.getTranscoderUARTSpeed());
+@@ -418,6 +436,8 @@ int CMMDVMCrossMode::run()
+ 		clockNetNetworks(elapsed);
+ 		data.clock(elapsed);
+ 
++		passM17Packets();
++
+ 		rfTimer.clock(elapsed);
+ 		if (rfTimer.isRunning() && rfTimer.hasExpired()) {
+ 			resetRFNetworks();
+@@ -488,7 +508,8 @@ bool CMMDVMCrossMode::createRFNetworks()
+ 		m_conf.getDStarYSFEnable()   ||
+ 		m_conf.getDStarP25Enable()   ||
+ 		m_conf.getDStarNXDNEnable()  ||
+-		m_conf.getDStarFMEnable()) {
++		m_conf.getDStarFMEnable()    ||
++		m_conf.getDStarM17Enable()) {
+ 		fromDStar = true;
+ 	}
+ 
+@@ -521,7 +542,8 @@ bool CMMDVMCrossMode::createRFNetworks()
+ 		m_conf.getDMRYSFEnable()   ||
+ 		m_conf.getDMRP25Enable()   ||
+ 		m_conf.getDMRNXDNEnable()  ||
+-		m_conf.getDMRFMEnable()) {
++		m_conf.getDMRFMEnable()    ||
++		m_conf.getDMRM17Enable()) {
+ 		fromDMR = true;
+ 	}
+ 
+@@ -551,7 +573,8 @@ bool CMMDVMCrossMode::createRFNetworks()
+ 		m_conf.getYSFYSFEnable()   ||
+ 		m_conf.getYSFP25Enable()   ||
+ 		m_conf.getYSFNXDNEnable()  ||
+-		m_conf.getYSFFMEnable()) {
++		m_conf.getYSFFMEnable()    ||
++		m_conf.getYSFM17Enable()) {
+ 		fromYSF = true;
+ 	}
+ 
+@@ -579,7 +602,8 @@ bool CMMDVMCrossMode::createRFNetworks()
+ 		m_conf.getP25YSFEnable()   ||
+ 		m_conf.getP25P25Enable()   ||
+ 		m_conf.getP25NXDNEnable()  ||
+-		m_conf.getP25FMEnable()) {
++		m_conf.getP25FMEnable()    ||
++		m_conf.getP25M17Enable()) {
+ 		fromP25 = true;
+ 	}
+ 
+@@ -607,7 +631,8 @@ bool CMMDVMCrossMode::createRFNetworks()
+ 		m_conf.getNXDNYSFEnable()   ||
+ 		m_conf.getNXDNP25Enable()   ||
+ 		m_conf.getNXDNNXDNEnable()  ||
+-		m_conf.getNXDNFMEnable()) {
++		m_conf.getNXDNFMEnable()    ||
++		m_conf.getNXDNM17Enable()) {
+ 		fromNXDN = true;
+ 	}
+ 
+@@ -658,6 +683,30 @@ bool CMMDVMCrossMode::createRFNetworks()
+ 		m_rfNetworks.insert(std::pair<DATA_MODE, INetwork*>(DATA_MODE::FM, network));
+ 	}
+ 
++	if (m_conf.getM17DStarEnable() ||
++		m_conf.getM17DMREnable()   ||
++		m_conf.getM17YSFEnable()   ||
++		m_conf.getM17P25Enable()   ||
++		m_conf.getM17NXDNEnable()  ||
++		m_conf.getM17M17Enable()) {
++		std::string remoteAddress = m_conf.getM17RFRemoteAddress();
++		std::string localAddress  = m_conf.getM17RFLocalAddress();
++		uint16_t remotePort       = m_conf.getM17RFRemotePort();
++		uint16_t localPort        = m_conf.getM17RFLocalPort();
++		bool debug                = m_conf.getM17RFDebug();
++
++		CM17Network* network = new CM17Network(NETWORK::RF, localAddress, localPort, remoteAddress, remotePort, debug);
++
++		bool ret = network->open();
++		if (!ret) {
++			LogError("Unable to open the M17 RF network interface");
++			closeRFNetworks();
++			return false;
++		}
++
++		m_rfNetworks.insert(std::pair<DATA_MODE, INetwork*>(DATA_MODE::M17, network));
++	}
++
+ 	return true;
+ }
+ 
+@@ -679,7 +728,8 @@ bool CMMDVMCrossMode::createNetNetworks()
+ 		m_conf.getYSFDStarEnable()   ||
+ 		m_conf.getP25DStarEnable()   ||
+ 		m_conf.getNXDNDStarEnable()  ||
+-		m_conf.getFMDStarEnable()) {
++		m_conf.getFMDStarEnable()    ||
++		m_conf.getM17DStarEnable()) {
+ 		toDStar = true;
+ 	}
+ 
+@@ -712,7 +762,8 @@ bool CMMDVMCrossMode::createNetNetworks()
+ 		m_conf.getYSFDMREnable()   ||
+ 		m_conf.getP25DMREnable()   ||
+ 		m_conf.getNXDNDMREnable()  ||
+-		m_conf.getFMDMREnable()) {
++		m_conf.getFMDMREnable()    ||
++		m_conf.getM17DMREnable()) {
+ 		toDMR = true;
+ 	}
+ 
+@@ -748,7 +799,8 @@ bool CMMDVMCrossMode::createNetNetworks()
+ 		m_conf.getYSFYSFEnable()   ||
+ 		m_conf.getP25YSFEnable()   ||
+ 		m_conf.getNXDNYSFEnable()  ||
+-		m_conf.getFMYSFEnable()) {
++		m_conf.getFMYSFEnable()    ||
++		m_conf.getM17YSFEnable()) {
+ 		toYSF = true;
+ 	}
+ 
+@@ -776,7 +828,8 @@ bool CMMDVMCrossMode::createNetNetworks()
+ 		m_conf.getYSFP25Enable()   ||
+ 		m_conf.getP25P25Enable()   ||
+ 		m_conf.getNXDNP25Enable()  ||
+-		m_conf.getFMP25Enable()) {
++		m_conf.getFMP25Enable()    ||
++		m_conf.getM17P25Enable()) {
+ 		toP25 = true;
+ 	}
+ 
+@@ -804,7 +857,8 @@ bool CMMDVMCrossMode::createNetNetworks()
+ 		m_conf.getYSFNXDNEnable()   ||
+ 		m_conf.getP25NXDNEnable()   ||
+ 		m_conf.getNXDNNXDNEnable()  ||
+-		m_conf.getFMNXDNEnable()) {
++		m_conf.getFMNXDNEnable()    ||
++		m_conf.getM17NXDNEnable()) {
+ 		toNXDN = true;
+ 	}
+ 
+@@ -855,6 +909,30 @@ bool CMMDVMCrossMode::createNetNetworks()
+ 		m_netNetworks.insert(std::pair<DATA_MODE, INetwork*>(DATA_MODE::FM, network));
+ 	}
+ 
++	if (m_conf.getDStarM17Enable() ||
++		m_conf.getDMRM17Enable()   ||
++		m_conf.getYSFM17Enable()   ||
++		m_conf.getP25M17Enable()   ||
++		m_conf.getNXDNM17Enable()  ||
++		m_conf.getM17M17Enable()) {
++		std::string remoteAddress = m_conf.getM17NetRemoteAddress();
++		std::string localAddress  = m_conf.getM17NetLocalAddress();
++		uint16_t remotePort       = m_conf.getM17NetRemotePort();
++		uint16_t localPort        = m_conf.getM17NetLocalPort();
++		bool debug                = m_conf.getM17NetDebug();
++
++		CM17Network* network = new CM17Network(NETWORK::NET, localAddress, localPort, remoteAddress, remotePort, debug);
++
++		bool ret = network->open();
++		if (!ret) {
++			LogError("Unable to open the M17 Net network interface");
++			closeNetNetworks();
++			return false;
++		}
++
++		m_netNetworks.insert(std::pair<DATA_MODE, INetwork*>(DATA_MODE::M17, network));
++	}
++
+ 	return true;
+ }
+ 
+@@ -867,7 +945,8 @@ void CMMDVMCrossMode::setThroughModes(CMetaData& data)
+ 		m_conf.getYSFYSFEnable(),
+ 		m_conf.getP25P25Enable(),
+ 		m_conf.getNXDNNXDNEnable(),
+-		m_conf.getFMFMEnable());
++		m_conf.getFMFMEnable(),
++		m_conf.getM17M17Enable());
+ }
+ 
+ DATA_MODE CMMDVMCrossMode::hasRFNetworkGotData() const
+@@ -1072,6 +1151,28 @@ void CMMDVMCrossMode::loadModeTranslationTables(CMetaData& data)
+ 		data.setNXDNP25TGs(m_conf.getNXDNP25TGs());
+ 	if (m_conf.getNXDNFMEnable())
+ 		data.setNXDNFMTG(m_conf.getNXDNFMTG());
++
++	if (m_conf.getDStarM17Enable())
++		data.setDStarM17Dests(m_conf.getDStarM17Dests());
++	if (m_conf.getDMRM17Enable())
++		data.setDMRM17TGs(m_conf.getDMRM17TGs());
++	if (m_conf.getYSFM17Enable())
++		data.setYSFM17DGIds(m_conf.getYSFM17DGIds());
++	if (m_conf.getP25M17Enable())
++		data.setP25M17TGs(m_conf.getP25M17TGs());
++	if (m_conf.getNXDNM17Enable())
++		data.setNXDNM17TGs(m_conf.getNXDNM17TGs());
++
++	if (m_conf.getM17DStarEnable())
++		data.setM17DStarDests(m_conf.getM17DStarDests());
++	if (m_conf.getM17DMREnable())
++		data.setM17DMRDests(m_conf.getM17DMRDests());
++	if (m_conf.getM17YSFEnable())
++		data.setM17YSFDests(m_conf.getM17YSFDests());
++	if (m_conf.getM17P25Enable())
++		data.setM17P25Dests(m_conf.getM17P25Dests());
++	if (m_conf.getM17NXDNEnable())
++		data.setM17NXDNDests(m_conf.getM17NXDNDests());
+ }
+ 
+ bool CMMDVMCrossMode::loadIdLookupTables(CMetaData& data)
+@@ -1087,6 +1188,31 @@ bool CMMDVMCrossMode::loadIdLookupTables(CMetaData& data)
+ 	return data.setNXDNLookup(nxdnFileName, reloadTime);
+ }
+ 
++// M17 packet data (M17P) can't be transcoded, it goes straight through
++// both ways when M17 to M17 is enabled, and is dropped otherwise
++void CMMDVMCrossMode::passM17Packets()
++{
++	const auto& rf  = m_rfNetworks.find(DATA_MODE::M17);
++	const auto& net = m_netNetworks.find(DATA_MODE::M17);
++	if ((rf == m_rfNetworks.end()) || (net == m_netNetworks.end()))
++		return;
++
++	CM17Network* rfNetwork  = static_cast<CM17Network*>(rf->second);
++	CM17Network* netNetwork = static_cast<CM17Network*>(net->second);
++
++	bool through = m_conf.getM17M17Enable();
++
++	uint8_t buffer[M17_PACKET_MAX_LENGTH];
++
++	uint16_t length = rfNetwork->readPacket(buffer);
++	if ((length > 0U) && through)
++		netNetwork->writePacket(buffer, length);
++
++	length = netNetwork->readPacket(buffer);
++	if ((length > 0U) && through)
++		rfNetwork->writePacket(buffer, length);
++}
++
+ void CMMDVMCrossMode::writeJSONMessage(const std::string& message)
+ {
+ 	nlohmann::json json;
+diff --git a/MMDVM-CrossMode.h b/MMDVM-CrossMode.h
+index efde99f..51b4d2a 100644
+--- a/MMDVM-CrossMode.h
++++ b/MMDVM-CrossMode.h
+@@ -19,6 +19,7 @@
+ #if !defined(MMDVM_CrossMode_H)
+ #define	MMDVM_CrossMode_H
+ 
++#include "ReflectorLinks.h"
+ #include "MetaData.h"
+ #include "Network.h"
+ #include "Defines.h"
+@@ -36,6 +37,7 @@ public:
+ 
+ private:
+ 	CConf                          m_conf;
++	CReflectorLinks                m_links;
+ 	std::map<DATA_MODE, INetwork*> m_rfNetworks;
+ 	std::map<DATA_MODE, INetwork*> m_netNetworks;
+ 
+@@ -63,6 +65,8 @@ private:
+ 	bool loadIdLookupTables(CMetaData& data);
+ 	void loadModeTranslationTables(CMetaData& data);
+ 
++	void passM17Packets();
++
+ 	void writeJSONMessage(const std::string& message);
+ };
+ 
+diff --git a/MMDVM-CrossMode.ini b/MMDVM-CrossMode.ini
+index a56d0d8..19900ab 100644
+--- a/MMDVM-CrossMode.ini
++++ b/MMDVM-CrossMode.ini
+@@ -58,6 +58,17 @@ Id=1234567
+ Id=12345
+ 
+ # Cross mode settings
++#
++# Reflector targets: a D-Star destination of "XRF493 E", "XRF757 A",
++# "XLX493 E" or "DCS006 B", a System Fusion one of "YSF:21493" or
++# "FCS:00112", or an M17 one of "M17-493 C" is a reflector and its module.
++# The gateway is asked to link to it (over MQTT, see the Net Network
++# sections below), and the call then goes to CQCQCQ, to DG-ID 0, or to the
++# M17 module. Calls coming back from the reflector the gateway is linked
++# to go where that reflector is mapped. The first call after a change of
++# reflector may be lost while the gateway links.
++# For DMR, TG=2,7000000-7999999="YSF:*" maps a range of talk groups to the
++# YSF reflectors of the same number (TG 7021493 is YSF 21493).
+ 
+ # D-Star to ...
+ 
+@@ -301,6 +312,62 @@ Enable=0
+ [FM to NXDN]
+ Enable=0
+ 
++# ... to M17
++# M17 destinations are callsigns, a reflector module is written as
++# "M17-493 C". Quotes are needed when the value holds a space.
++
++[D-Star to M17]
++Enable=0
++# Dest="UR call"="M17 destination"
++Dest="M17-493 C"="M17-493 C"
++
++[DMR to M17]
++Enable=0
++# TG=slot,TG="M17 destination"
++TG=2,17493="M17-493 C"
++
++[System Fusion to M17]
++Enable=0
++# DGId=DG-ID="M17 destination"
++DGId=17="M17-493 C"
++
++[P25 to M17]
++Enable=0
++TG=17493="M17-493 C"
++
++[NXDN to M17]
++Enable=0
++TG=17493="M17-493 C"
++
++# M17 to ...
++
++[M17 to D-Star]
++Enable=0
++# Dest="M17 destination"="UR call"
++Dest="M17-493 C"="XRF493 E"
++
++[M17 to DMR]
++Enable=0
++# Dest="M17 destination"=slot,TG
++Dest="M17-493 C"=2,17493
++
++[M17 to System Fusion]
++Enable=0
++# Dest="M17 destination"=DG-ID
++Dest="M17-493 C"=17
++
++[M17 to P25]
++Enable=0
++Dest="M17-493 C"=17493
++
++[M17 to NXDN]
++Enable=0
++Dest="M17-493 C"=17493
++
++# Allow straight through operation if no other rule matches
++[M17 to M17]
++Enable=0
++
+ # Network settings.
+ # The "RF" setting is the connection to the MMDVM Host, the "Net"
+ # setting is to the gateway for the transcoded mode.
+@@ -318,6 +385,12 @@ LocalPort=20012
+ RemoteAddress=127.0.0.1
+ RemotePort=20013
+ Debug=0
++# DStarGateway's [MQTT] Name, needs its [Remote Commands] on; empty to
++# turn the D-Star reflector targets off
++GatewayMQTTName=dstar-gateway
++# The reconnect setting each link is made with: never, fixed, 5, 10, 15,
++# 20, 25, 30, 60, 90, 120 or 180
++Reconnect=never
+ 
+ [DMR RF Network]
+ LocalAddress=127.0.0.1
+@@ -346,6 +419,9 @@ LocalPort=3201
+ RemoteAddress=127.0.0.1
+ RemotePort=4201
+ Debug=0
++# YSFGateway's [MQTT] Name, needs its [Remote Commands] on; empty to turn
++# the YSF and FCS reflector targets off
++GatewayMQTTName=ysf-gateway
+ 
+ [P25 RF Network]
+ LocalAddress=127.0.0.1
+@@ -388,3 +464,20 @@ LocalPort=3811
+ RemoteAddress=127.0.0.1
+ RemotePort=4811
+ Debug=0
++
++[M17 RF Network]
++LocalAddress=127.0.0.1
++LocalPort=17010
++RemoteAddress=127.0.0.1
++RemotePort=17011
++Debug=0
++
++[M17 Net Network]
++LocalAddress=127.0.0.1
++LocalPort=17012
++RemoteAddress=127.0.0.1
++RemotePort=17013
++Debug=0
++# M17Gateway's [MQTT] Name, its link reports tell where calls from the
++# reflector go; empty to not follow them
++GatewayMQTTName=m17-gateway
+diff --git a/MQTTConnection.cpp b/MQTTConnection.cpp
+index 6f9b74b..f843439 100644
+--- a/MQTTConnection.cpp
++++ b/MQTTConnection.cpp
+@@ -209,8 +209,12 @@ void CMQTTConnection::onMessage(mosquitto* mosq, void* obj, const mosquitto_mess
+ 	for (std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>::const_iterator it = p->m_subs.cbegin(); it != p->m_subs.cend(); ++it) {
+ 		std::string topic = (*it).first;
+ 
++		// A topic with a '/' in it is subscribed as it is, not under our name
+ 		char topicEx[100U];
+-		::sprintf(topicEx, "%s/%s", p->m_name.c_str(), topic.c_str());
++		if (topic.find_first_of('/') == std::string::npos)
++			::snprintf(topicEx, sizeof(topicEx), "%s/%s", p->m_name.c_str(), topic.c_str());
++		else
++			::snprintf(topicEx, sizeof(topicEx), "%s", topic.c_str());
+ 
+ 		if (::strcmp(topicEx, message->topic) == 0) {
+ 			(*it).second((unsigned char*)message->payload, message->payloadlen);
+diff --git a/MetaData.cpp b/MetaData.cpp
+index 91919bc..e00d2be 100644
+--- a/MetaData.cpp
++++ b/MetaData.cpp
+@@ -19,6 +19,7 @@
+ #include "MetaData.h"
+ 
+ #include "DStarDefines.h"
++#include "M17Defines.h"
+ #include "YSFDefines.h"
+ #include "Utils.h"
+ #include "Log.h"
+@@ -48,6 +49,7 @@ m_toYSF(false),
+ m_toP25(false),
+ m_toNXDN(false),
+ m_toFM(false),
++m_toM17(false),
+ m_dstarDMRDests(),
+ m_dstarYSFDests(),
+ m_dstarP25Dests(),
+@@ -75,6 +77,19 @@ m_nxdnDMRTGs(),
+ m_nxdnYSFTGs(),
+ m_nxdnP25TGs(),
+ m_nxdnFMTG(),
++m_dstarM17Dests(),
++m_dmrM17TGs(),
++m_ysfM17DGIds(),
++m_p25M17TGs(),
++m_nxdnM17TGs(),
++m_m17DStarDests(),
++m_m17DMRDests(),
++m_m17YSFDests(),
++m_m17P25Dests(),
++m_m17NXDNDests(),
++m_links(nullptr),
++m_ysfReflectors(),
++m_dmrYSFRanges(),
+ m_direction(DIRECTION::NONE),
+ m_rf(),
+ m_net(),
+@@ -83,7 +98,9 @@ m_data(nullptr),
+ m_length(0U),
+ m_rawData(nullptr),
+ m_rawLength(0U),
+-m_count(0U)
++m_count(0U),
++m_ysfInVW(false),
++m_ysfVW(false)
+ {
+ 	assert(!callsign.empty());
+ 	// A DMR or NXDN ID of 0: the station has none, so no call falls back on it
+@@ -130,7 +147,7 @@ bool CMetaData::setTranscoder()
+ 		transRFMode = MODE_DMR_NXDN;
+ 		break;
+ 	case DATA_MODE::YSF:
+-		transRFMode = MODE_YSFDN;
++		transRFMode = MODE_YSFDN;	// VW: below
+ 		break;
+ 	case DATA_MODE::P25:
+ 		transRFMode = MODE_IMBE;
+@@ -138,6 +155,9 @@ bool CMetaData::setTranscoder()
+ 	case DATA_MODE::FM:
+ 		transRFMode = MODE_PCM;
+ 		break;
++	case DATA_MODE::M17:
++		transRFMode = MODE_CODEC2_3200;
++		break;
+ 	default:
+ 		return false;
+ 	}
+@@ -159,6 +179,9 @@ bool CMetaData::setTranscoder()
+ 	case DATA_MODE::FM:
+ 		transNetMode = MODE_PCM;
+ 		break;
++	case DATA_MODE::M17:
++		transNetMode = MODE_CODEC2_3200;
++		break;
+ 	default:
+ 		return false;
+ 	}
+@@ -167,6 +190,21 @@ bool CMetaData::setTranscoder()
+ 	if (m_rf.m_mode == m_net.m_mode)
+ 		return true;
+ 
++	// YSF VW is IMBE: a VW caller to P25 is a repack, and IMBE and Codec2
++	// sources reach YSF as VW, needing no AMBE vocoder
++	m_ysfVW = false;
++	if (m_rf.m_mode == DATA_MODE::YSF)
++		m_ysfVW = (m_direction == DIRECTION::RF_TO_NET) ? m_ysfInVW : vwSource(m_net.m_mode);
++	else if (m_net.m_mode == DATA_MODE::YSF)
++		m_ysfVW = (m_direction == DIRECTION::NET_TO_RF) ? m_ysfInVW : vwSource(m_rf.m_mode);
++
++	if (m_ysfVW) {
++		if (m_rf.m_mode == DATA_MODE::YSF)
++			transRFMode = MODE_IMBE;
++		else
++			transNetMode = MODE_IMBE;
++	}
++
+ 	switch (m_direction) {
+ 	case DIRECTION::RF_TO_NET:
+ 		return m_transcoder.setConversion(transRFMode, transNetMode);
+@@ -177,8 +215,24 @@ bool CMetaData::setTranscoder()
+ 	}
+ }
+ 
+-void CMetaData::setThroughModes(bool toDStar, bool toDMR1, bool toDMR2, bool toYSF, bool toP25, bool toNXDN, bool toFM)
++bool CMetaData::vwSource(DATA_MODE mode)
++{
++	return (mode == DATA_MODE::P25) || (mode == DATA_MODE::M17) || (mode == DATA_MODE::FM);
++}
++
++void CMetaData::setYSFInputVW(bool vw)
++{
++	m_ysfInVW = vw;
++}
++
++bool CMetaData::isYSFVW() const
++{
++	return m_ysfVW;
++}
++
++void CMetaData::setThroughModes(bool toDStar, bool toDMR1, bool toDMR2, bool toYSF, bool toP25, bool toNXDN, bool toFM, bool toM17)
+ {
++	m_toM17   = toM17;
+ 	m_toDStar = toDStar;
+ 	m_toDMR1  = toDMR1;
+ 	m_toDMR2  = toDMR2;
+@@ -343,6 +397,56 @@ void CMetaData::setNXDNFMTG(uint16_t tg)
+ 	m_nxdnFMTG = tg;
+ }
+ 
++void CMetaData::setDStarM17Dests(const std::vector<std::pair<std::string, std::string>>& dests)
++{
++	m_dstarM17Dests = dests;
++}
++
++void CMetaData::setDMRM17TGs(const std::vector<std::tuple<uint8_t, uint32_t, std::string>>& tgs)
++{
++	m_dmrM17TGs = tgs;
++}
++
++void CMetaData::setYSFM17DGIds(const std::vector<std::pair<uint8_t, std::string>>& dgIds)
++{
++	m_ysfM17DGIds = dgIds;
++}
++
++void CMetaData::setP25M17TGs(const std::vector<std::pair<uint32_t, std::string>>& tgs)
++{
++	m_p25M17TGs = tgs;
++}
++
++void CMetaData::setNXDNM17TGs(const std::vector<std::pair<uint16_t, std::string>>& tgs)
++{
++	m_nxdnM17TGs = tgs;
++}
++
++void CMetaData::setM17DStarDests(const std::vector<std::pair<std::string, std::string>>& dests)
++{
++	m_m17DStarDests = dests;
++}
++
++void CMetaData::setM17DMRDests(const std::vector<std::tuple<std::string, uint8_t, uint32_t>>& dests)
++{
++	m_m17DMRDests = dests;
++}
++
++void CMetaData::setM17YSFDests(const std::vector<std::pair<std::string, uint8_t>>& dests)
++{
++	m_m17YSFDests = dests;
++}
++
++void CMetaData::setM17P25Dests(const std::vector<std::pair<std::string, uint32_t>>& dests)
++{
++	m_m17P25Dests = dests;
++}
++
++void CMetaData::setM17NXDNDests(const std::vector<std::pair<std::string, uint16_t>>& dests)
++{
++	m_m17NXDNDests = dests;
++}
++
+ bool CMetaData::open()
+ {
+ 	return m_transcoder.open();
+@@ -381,7 +485,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_net.DMR.dstId = dst.second;
+ 				m_net.DMR.srcId = srcId;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -394,7 +498,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_net.YSF.dgId     = dgId;
+ 				m_net.YSF.callsign = srcCallsign;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -410,7 +514,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 					m_net.P25.srcId = srcId;
+ 					m_net.P25.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -427,7 +531,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 					m_net.NXDN.srcId = srcId;
+ 					m_net.NXDN.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -439,7 +543,20 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_net.m_mode      = DATA_MODE::FM;
+ 				m_net.FM.callsign = srcCallsign;
+ 
+-				writeJSONStatus();
++				begin();
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			std::string dst = findBySecond(m_dstarM17Dests, dstCallsign, false);
++			if (dst != NULL_CALLSIGN) {
++				LogDebug("D-Star => M17, %s>%s -> %s>%s", srcCallsign.c_str(), dstCallsign.c_str(), srcCallsign.c_str(), dst.c_str());
++
++				m_net.m_mode          = DATA_MODE::M17;
++				m_net.M17.srcCallsign = srcCallsign;
++				m_net.M17.dstCallsign = dst;
++
++				begin();
+ 			}
+ 		}
+ 
+@@ -451,14 +568,14 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_net.DStar.srcCallsign = srcCallsign;
+ 				m_net.DStar.dstCallsign = dstCallsign;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("D-Star => , %s>%s ->", srcCallsign.c_str(), dstCallsign.c_str());
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_rf.reset();
+ 		}
+@@ -471,6 +588,15 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 
+ 		m_direction = DIRECTION::NET_TO_RF;
+ 
++		// Reflector traffic comes to CQCQCQ, it goes where the reflector
++		// the gateway is linked to is mapped
++		std::string reflector = linkedReflector(DATA_MODE::DSTAR);
++		if (!reflector.empty() && (dstCallsign == "CQCQCQ") && dstarTargetUsed(reflector)) {
++			m_net.reflector = reflector;
++			dstCallsign     = reflector;
++			dstCallsign.erase(dstCallsign.find_last_not_of(' ') + 1U);
++		}
++
+ 		std::pair<uint8_t, uint32_t> slotTG = find(m_dmrDStarTGs, dstCallsign);
+ 		if (slotTG.second != NULL_ID32) {
+ 			uint32_t srcId = dmrId(srcCallsign);
+@@ -483,7 +609,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_rf.DMR.dstId = slotTG.second;
+ 				m_rf.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -496,7 +622,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_rf.YSF.callsign = srcCallsign;
+ 				m_rf.YSF.dgId     = dgId;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -512,7 +638,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 					m_rf.P25.dstId = tg;
+ 					m_rf.P25.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -529,7 +655,7 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 					m_rf.NXDN.dstId = tg;
+ 					m_rf.NXDN.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -541,7 +667,20 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_rf.m_mode      = DATA_MODE::FM;
+ 				m_rf.FM.callsign = srcCallsign;
+ 
+-				writeJSONStatus();
++				begin();
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			std::string dst = findBySecond(m_m17DStarDests, dstCallsign, true);
++			if (dst != NULL_CALLSIGN) {
++				LogDebug("M17 <= D-Star, %s>%s <- %s>%s", srcCallsign.c_str(), dst.c_str(), srcCallsign.c_str(), dstCallsign.c_str());
++
++				m_rf.m_mode          = DATA_MODE::M17;
++				m_rf.M17.srcCallsign = srcCallsign;
++				m_rf.M17.dstCallsign = dst;
++
++				begin();
+ 			}
+ 		}
+ 
+@@ -553,14 +692,14 @@ void CMetaData::setDStar(NETWORK network, const uint8_t* source, const uint8_t*
+ 				m_rf.DStar.srcCallsign = srcCallsign;
+ 				m_rf.DStar.dstCallsign = dstCallsign;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+ 			LogDebug(" <= D-Star, <- %s>%s", srcCallsign.c_str(), dstCallsign.c_str());
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_net.reset();
+ 		}
+@@ -594,12 +733,23 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_net.DStar.srcCallsign = src;
+ 				m_net.DStar.dstCallsign = dst;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			uint8_t dgId = find(m_dmrYSFTGs, slot, destination);
++
++			// A talk group in a range goes to the YSF reflector of its number
++			uint32_t number;
++			std::string reflector;
++			if ((dgId == NULL_DGID) && findYSFRange(slot, destination, number)) {
++				char text[20U];
++				::snprintf(text, sizeof(text), "YSF:%05u", number);
++				reflector = text;
++				dgId      = 0U;
++			}
++
+ 			if (dgId != NULL_DGID) {
+ 				std::string src = dmrCallsign(source);
+ 				if (src != NULL_CALLSIGN) {
+@@ -608,8 +758,9 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 					m_net.m_mode       = DATA_MODE::YSF;
+ 					m_net.YSF.callsign = src;
+ 					m_net.YSF.dgId     = dgId;
++					m_net.reflector    = reflector;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -626,7 +777,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_net.P25.dstId = tg;
+ 				m_net.P25.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -649,7 +800,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 						m_net.NXDN.dstId = tg;
+ 						m_net.NXDN.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -665,7 +816,23 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 					m_net.m_mode      = DATA_MODE::FM;
+ 					m_net.FM.callsign = src;
+ 
+-					writeJSONStatus();
++					begin();
++				}
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_dmrM17TGs, slot, destination);
++			if (dst != NULL_CALLSIGN) {
++				std::string src = dmrCallsign(source);
++				if (src != NULL_CALLSIGN) {
++					LogDebug("DMR => M17, %u>%u:TG%u -> %s>%s", source, slot, destination, src.c_str(), dst.c_str());
++
++					m_net.m_mode          = DATA_MODE::M17;
++					m_net.M17.srcCallsign = src;
++					m_net.M17.dstCallsign = dst;
++
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -680,7 +847,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_net.DMR.dstId = destination;
+ 				m_net.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -694,14 +861,14 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_net.DMR.dstId = destination;
+ 				m_net.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("DMR => , %u>%u:TG%u -> ", source, slot, destination);
+ 
+-			writeJSONStatus();
++			begin();
+ 			
+ 			m_rf.reset();
+ 		}
+@@ -726,7 +893,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_rf.DStar.srcCallsign = src;
+ 				m_rf.DStar.dstCallsign = dest;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -741,7 +908,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 					m_rf.YSF.callsign = src;
+ 					m_rf.YSF.dgId     = dgId;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -756,7 +923,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_rf.P25.dstId = tg;
+ 				m_rf.P25.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -774,7 +941,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 						m_rf.NXDN.dstId = tg;
+ 						m_rf.NXDN.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -790,7 +957,23 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 					m_rf.m_mode      = DATA_MODE::FM;
+ 					m_rf.FM.callsign = src;
+ 
+-					writeJSONStatus();
++					begin();
++				}
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_m17DMRDests, slot, destination);
++			if (dst != NULL_CALLSIGN) {
++				std::string src = dmrCallsign(source);
++				if (src != NULL_CALLSIGN) {
++					LogDebug("M17 <= DMR, %s>%s <- %u>%u:TG%u", src.c_str(), dst.c_str(), source, slot, destination);
++
++					m_rf.m_mode          = DATA_MODE::M17;
++					m_rf.M17.srcCallsign = src;
++					m_rf.M17.dstCallsign = dst;
++
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -805,7 +988,7 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_rf.DMR.dstId = destination;
+ 				m_rf.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -819,14 +1002,14 @@ void CMetaData::setDMR(NETWORK network, uint8_t slot, uint32_t source, uint32_t
+ 				m_rf.DMR.dstId = destination;
+ 				m_rf.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+ 			LogDebug(" <= DMR, <- %u>%u:TG%u", source, slot, destination);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_net.reset();
+ 		}
+@@ -856,7 +1039,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 			m_net.DStar.srcCallsign = srcCallsign;
+ 			m_net.DStar.dstCallsign = dest;
+ 
+-			writeJSONStatus();
++			begin();
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+@@ -872,7 +1055,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 					m_net.DMR.dstId = dst.second;
+ 					m_net.DMR.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -889,7 +1072,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 					m_net.P25.dstId = dstId;
+ 					m_net.P25.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -906,7 +1089,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 					m_net.NXDN.dstId = dstId;
+ 					m_net.NXDN.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -918,7 +1101,20 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 				m_net.m_mode      = DATA_MODE::FM;
+ 				m_net.FM.callsign = srcCallsign;
+ 
+-				writeJSONStatus();
++				begin();
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_ysfM17DGIds, dgId);
++			if (dst != NULL_CALLSIGN) {
++				LogDebug("YSF => M17, %s>%u -> %s>%s", srcCallsign.c_str(), dgId, srcCallsign.c_str(), dst.c_str());
++
++				m_net.m_mode          = DATA_MODE::M17;
++				m_net.M17.srcCallsign = srcCallsign;
++				m_net.M17.dstCallsign = dst;
++
++				begin();
+ 			}
+ 		}
+ 
+@@ -930,14 +1126,14 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 				m_net.YSF.callsign = srcCallsign;
+ 				m_net.YSF.dgId     = dgId;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("YSF => , %s>%u -> ", srcCallsign.c_str(), dgId);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_rf.reset();
+ 		}
+@@ -950,15 +1146,45 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 
+ 		m_direction = DIRECTION::NET_TO_RF;
+ 
++		// Traffic from a linked reflector goes where that reflector is
++		// mapped, whatever its DG-ID
++		std::string reflector = linkedReflector(DATA_MODE::YSF);
++		if (!reflector.empty()) {
++			uint8_t key = ysfReflectorDGId(reflector);
++			if ((key != INVALID_DGID) && ysfTargetUsed(key)) {
++				m_net.reflector = reflector;
++				dgId            = key;
++			} else if (reflector.compare(0U, 4U, "YSF:") == 0) {
++				uint8_t slot;
++				uint32_t tg;
++				if (findYSFRange(uint32_t(::atoi(reflector.c_str() + 4U)), slot, tg)) {
++					uint32_t srcId = dmrId(srcCallsign);
++					if (srcId != NULL_ID32) {
++						LogDebug("DMR <= YSF, %u>%u:TG%u <- %s>%s", srcId, slot, tg, srcCallsign.c_str(), reflector.c_str());
++
++						m_net.reflector = reflector;
++
++						m_rf.m_mode    = DATA_MODE::DMR;
++						m_rf.DMR.slot  = slot;
++						m_rf.DMR.srcId = srcId;
++						m_rf.DMR.dstId = tg;
++						m_rf.DMR.group = true;
++
++						begin();
++					}
++				}
++			}
++		}
++
+ 		std::string dest = find(m_dstarYSFDests, dgId);
+-		if (dest != NULL_CALLSIGN) {
++		if ((m_rf.m_mode == DATA_MODE::NONE) && (dest != NULL_CALLSIGN)) {
+ 			LogDebug("D-Star <= YSF, %s>%s <- %s>%u", srcCallsign.c_str(), dest.c_str(), srcCallsign.c_str(), dgId);
+ 
+ 			m_rf.m_mode            = DATA_MODE::DSTAR;
+ 			m_rf.DStar.srcCallsign = srcCallsign;
+ 			m_rf.DStar.dstCallsign = dest;
+ 
+-			writeJSONStatus();
++			begin();
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+@@ -974,7 +1200,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 					m_rf.DMR.dstId = slotTG.second;
+ 					m_rf.DMR.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -991,7 +1217,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 					m_rf.P25.dstId = tg;
+ 					m_rf.P25.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1008,7 +1234,7 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 					m_rf.NXDN.dstId = tg;
+ 					m_rf.NXDN.group = true;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1020,7 +1246,20 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 				m_rf.m_mode      = DATA_MODE::FM;
+ 				m_rf.FM.callsign = srcCallsign;
+ 
+-				writeJSONStatus();
++				begin();
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_m17YSFDests, dgId);
++			if (dst != NULL_CALLSIGN) {
++				LogDebug("M17 <= YSF, %s>%s <- %s>%u", srcCallsign.c_str(), dst.c_str(), srcCallsign.c_str(), dgId);
++
++				m_rf.m_mode          = DATA_MODE::M17;
++				m_rf.M17.srcCallsign = srcCallsign;
++				m_rf.M17.dstCallsign = dst;
++
++				begin();
+ 			}
+ 		}
+ 
+@@ -1032,14 +1271,14 @@ void CMetaData::setYSF(NETWORK network, const uint8_t* source, uint8_t dgId)
+ 				m_rf.YSF.callsign = srcCallsign;
+ 				m_rf.YSF.dgId     = dgId;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+ 			LogDebug(" <= YSF, <- %s>%u", srcCallsign.c_str(), dgId);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_net.reset();
+ 		}
+@@ -1071,7 +1310,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 				m_net.DStar.srcCallsign = src;
+ 				m_net.DStar.dstCallsign = dst;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1086,7 +1325,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 				m_net.DMR.dstId = slotTG.second;
+ 				m_net.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1101,7 +1340,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 					m_net.YSF.callsign = src;
+ 					m_net.YSF.dgId     = dgId;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1120,7 +1359,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 						m_net.NXDN.dstId = tg;
+ 						m_net.NXDN.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -1135,7 +1374,23 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 					m_net.m_mode      = DATA_MODE::FM;
+ 					m_net.FM.callsign = src;
+ 
+-					writeJSONStatus();
++					begin();
++				}
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_p25M17TGs, destination);
++			if (dst != NULL_CALLSIGN) {
++				std::string src = dmrCallsign(source);
++				if (src != NULL_CALLSIGN) {
++					LogDebug("P25 => M17, %u>TG%u -> %s>%s", source, destination, src.c_str(), dst.c_str());
++
++					m_net.m_mode          = DATA_MODE::M17;
++					m_net.M17.srcCallsign = src;
++					m_net.M17.dstCallsign = dst;
++
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1149,14 +1404,14 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 				m_net.P25.dstId = destination;
+ 				m_net.P25.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("P25 => , %u>TG%u -> ", source, destination);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_rf.reset();
+ 		}
+@@ -1180,7 +1435,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 				m_rf.DStar.srcCallsign = src;
+ 				m_rf.DStar.dstCallsign = dest;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1197,7 +1452,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 				m_rf.DMR.dstId = slotTG.second;
+ 				m_rf.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1212,7 +1467,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 					m_rf.YSF.callsign = src;
+ 					m_rf.YSF.dgId     = dgId;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1231,7 +1486,7 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 						m_rf.NXDN.dstId = tg;
+ 						m_rf.NXDN.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -1246,7 +1501,23 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 					m_rf.m_mode      = DATA_MODE::FM;
+ 					m_rf.FM.callsign = src;
+ 
+-					writeJSONStatus();
++					begin();
++				}
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_m17P25Dests, destination);
++			if (dst != NULL_CALLSIGN) {
++				std::string src = dmrCallsign(source);
++				if (src != NULL_CALLSIGN) {
++					LogDebug("M17 <= P25, %s>%s <- %u>TG%u", src.c_str(), dst.c_str(), source, destination);
++
++					m_rf.m_mode          = DATA_MODE::M17;
++					m_rf.M17.srcCallsign = src;
++					m_rf.M17.dstCallsign = dst;
++
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1260,14 +1531,14 @@ void CMetaData::setP25(NETWORK network, uint32_t source, uint32_t destination, b
+ 				m_rf.P25.dstId = destination;
+ 				m_rf.P25.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+ 			LogDebug(" <= P25, <- %u>TG%u", source, destination);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_net.reset();
+ 		}
+@@ -1299,7 +1570,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 				m_net.DStar.srcCallsign = src;
+ 				m_net.DStar.dstCallsign = dst;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1318,7 +1589,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 						m_net.DMR.dstId = slotTG.second;
+ 						m_net.DMR.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 
+ 					}
+ 				}
+@@ -1336,7 +1607,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 					m_net.YSF.callsign = src;
+ 					m_net.YSF.dgId     = dgId;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1355,7 +1626,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 						m_net.P25.dstId = tg;
+ 						m_net.P25.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -1370,7 +1641,23 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 					m_net.m_mode      = DATA_MODE::FM;
+ 					m_net.FM.callsign = src;
+ 
+-					writeJSONStatus();
++					begin();
++				}
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_nxdnM17TGs, destination);
++			if (dst != NULL_CALLSIGN) {
++				std::string src = nxdnCallsign(source);
++				if (src != NULL_CALLSIGN) {
++					LogDebug("NXDN => M17, %u>TG%u -> %s>%s", source, destination, src.c_str(), dst.c_str());
++
++					m_net.m_mode          = DATA_MODE::M17;
++					m_net.M17.srcCallsign = src;
++					m_net.M17.dstCallsign = dst;
++
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1384,14 +1671,14 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 				m_net.NXDN.dstId = destination;
+ 				m_net.NXDN.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("NXDN => , %u>TG%u -> ", source, destination);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_rf.reset();
+ 		}
+@@ -1415,7 +1702,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 				m_rf.DStar.srcCallsign = src;
+ 				m_rf.DStar.dstCallsign = dest;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1436,7 +1723,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 						m_rf.DMR.dstId = slotTG.second;
+ 						m_rf.DMR.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -1453,7 +1740,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 					m_rf.YSF.callsign = src;
+ 					m_rf.YSF.dgId     = dgId;
+ 
+-					writeJSONStatus();
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1472,7 +1759,7 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 						m_rf.P25.dstId = tg;
+ 						m_rf.P25.group = true;
+ 
+-						writeJSONStatus();
++						begin();
+ 					}
+ 				}
+ 			}
+@@ -1487,7 +1774,23 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 					m_rf.m_mode      = DATA_MODE::FM;
+ 					m_rf.FM.callsign = src;
+ 
+-					writeJSONStatus();
++					begin();
++				}
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			std::string dst = find(m_m17NXDNDests, destination);
++			if (dst != NULL_CALLSIGN) {
++				std::string src = nxdnCallsign(source);
++				if (src != NULL_CALLSIGN) {
++					LogDebug("M17 <= NXDN, %s>%s <- %u>TG%u", src.c_str(), dst.c_str(), source, destination);
++
++					m_rf.m_mode          = DATA_MODE::M17;
++					m_rf.M17.srcCallsign = src;
++					m_rf.M17.dstCallsign = dst;
++
++					begin();
+ 				}
+ 			}
+ 		}
+@@ -1501,14 +1804,14 @@ void CMetaData::setNXDN(NETWORK network, uint16_t source, uint16_t destination,
+ 				m_rf.NXDN.dstId = destination;
+ 				m_rf.NXDN.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("NXDN <= , %u>TG%u <- ", source, destination);
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_net.reset();
+ 		}
+@@ -1537,13 +1840,13 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 			m_net.m_mode      = DATA_MODE::FM;
+ 			m_net.FM.callsign = src;
+ 
+-			writeJSONStatus();
++			begin();
+ 		}
+ 
+ 		if (m_net.m_mode == DATA_MODE::NONE) {
+ 			LogDebug("FM => , %s -> ", src.c_str());
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_rf.reset();
+ 		}
+@@ -1562,7 +1865,7 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 			m_rf.DStar.srcCallsign = src;
+ 			m_rf.DStar.dstCallsign = m_dstarFMDest;
+ 
+-			writeJSONStatus();
++			begin();
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+@@ -1575,7 +1878,7 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 				m_rf.DMR.slot  = m_dmrFMTG.first;
+ 				m_rf.DMR.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1587,7 +1890,7 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 				m_rf.YSF.callsign = src;
+ 				m_rf.YSF.dgId     = m_ysfFMDGId;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1600,7 +1903,7 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 				m_rf.P25.dstId = m_p25FMTG;
+ 				m_rf.P25.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1613,7 +1916,7 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 				m_rf.NXDN.dstId = m_nxdnFMTG;
+ 				m_rf.NXDN.group = true;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+@@ -1624,20 +1927,288 @@ void CMetaData::setFM(NETWORK network, const uint8_t* source)
+ 				m_rf.m_mode      = DATA_MODE::FM;
+ 				m_rf.FM.callsign = src;
+ 
+-				writeJSONStatus();
++				begin();
+ 			}
+ 		}
+ 
+ 		if (m_rf.m_mode == DATA_MODE::NONE) {
+ 			LogDebug(" <= FM, <- %s", src.c_str());
+ 
+-			writeJSONStatus();
++			begin();
+ 
+ 			m_net.reset();
+ 		}
+ 	}
+ }
+ 
++void CMetaData::setM17(NETWORK network, const std::string& source, const std::string& dest, bool voice)
++{
++	std::string destination = dest;
++
++	// The callsign without any module letter or suffix, for the lookups
++	std::string base = bytesToString((const uint8_t*)source.c_str(), source.size());
++	std::string::size_type dot = base.find('.');
++	if (dot != std::string::npos)
++		base.erase(dot);
++
++	if (network == NETWORK::RF) {
++		m_net.reset();
++
++		m_rf.m_mode          = DATA_MODE::M17;
++		m_rf.M17.srcCallsign = source;
++		m_rf.M17.dstCallsign = destination;
++
++		m_direction = DIRECTION::RF_TO_NET;
++
++		// Only Codec 2 3200 voice can be transcoded
++		if (voice) {
++			std::string dst = findBySecond(m_m17DStarDests, destination, false);
++			if (dst != NULL_CALLSIGN) {
++				LogDebug("M17 => D-Star, %s>%s -> %s>%s", source.c_str(), destination.c_str(), base.c_str(), dst.c_str());
++
++				m_net.m_mode            = DATA_MODE::DSTAR;
++				m_net.DStar.srcCallsign = base;
++				m_net.DStar.dstCallsign = dst;
++
++				begin();
++			}
++
++			if (m_net.m_mode == DATA_MODE::NONE) {
++				std::pair<uint8_t, uint32_t> slotTG = find(m_m17DMRDests, destination);
++				if (slotTG.second != NULL_ID32) {
++					uint32_t srcId = dmrId(base);
++					if (srcId != NULL_ID32) {
++						LogDebug("M17 => DMR, %s>%s -> %u>%u:TG%u", source.c_str(), destination.c_str(), srcId, slotTG.first, slotTG.second);
++
++						m_net.m_mode    = DATA_MODE::DMR;
++						m_net.DMR.slot  = slotTG.first;
++						m_net.DMR.srcId = srcId;
++						m_net.DMR.dstId = slotTG.second;
++						m_net.DMR.group = true;
++
++						begin();
++					}
++				}
++			}
++
++			if (m_net.m_mode == DATA_MODE::NONE) {
++				uint8_t dgId = find(m_m17YSFDests, destination);
++				if (dgId != NULL_DGID) {
++					LogDebug("M17 => YSF, %s>%s -> %s>%u", source.c_str(), destination.c_str(), base.c_str(), dgId);
++
++					m_net.m_mode       = DATA_MODE::YSF;
++					m_net.YSF.callsign = base;
++					m_net.YSF.dgId     = dgId;
++
++					begin();
++				}
++			}
++
++			if (m_net.m_mode == DATA_MODE::NONE) {
++				uint32_t tg = find(m_m17P25Dests, destination);
++				if (tg != NULL_ID32) {
++					uint32_t srcId = dmrId(base);
++					if (srcId != NULL_ID32) {
++						LogDebug("M17 => P25, %s>%s -> %u>TG%u", source.c_str(), destination.c_str(), srcId, tg);
++
++						m_net.m_mode    = DATA_MODE::P25;
++						m_net.P25.srcId = srcId;
++						m_net.P25.dstId = tg;
++						m_net.P25.group = true;
++
++						begin();
++					}
++				}
++			}
++
++			if (m_net.m_mode == DATA_MODE::NONE) {
++				uint16_t tg = find(m_m17NXDNDests, destination);
++				if (tg != NULL_ID16) {
++					uint16_t srcId = nxdnId(base);
++					if (srcId != NULL_ID16) {
++						LogDebug("M17 => NXDN, %s>%s -> %u>TG%u", source.c_str(), destination.c_str(), srcId, tg);
++
++						m_net.m_mode     = DATA_MODE::NXDN;
++						m_net.NXDN.srcId = srcId;
++						m_net.NXDN.dstId = tg;
++						m_net.NXDN.group = true;
++
++						begin();
++					}
++				}
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			if (m_toM17) {
++				LogDebug("M17 => M17, %s>%s -> %s>%s", source.c_str(), destination.c_str(), source.c_str(), destination.c_str());
++
++				m_net.m_mode          = DATA_MODE::M17;
++				m_net.M17.srcCallsign = source;
++				m_net.M17.dstCallsign = destination;
++
++				begin();
++			}
++		}
++
++		if (m_net.m_mode == DATA_MODE::NONE) {
++			LogDebug("M17 => , %s>%s -> ", source.c_str(), destination.c_str());
++
++			begin();
++
++			m_rf.reset();
++		}
++	} else {
++		m_rf.reset();
++
++		m_net.m_mode          = DATA_MODE::M17;
++		m_net.M17.srcCallsign = source;
++		m_net.M17.dstCallsign = destination;
++
++		m_direction = DIRECTION::NET_TO_RF;
++
++		// M17Gateway sends reflector traffic to ALL and its own voice
++		// announcements to INFO: both go where the reflector it is
++		// linked to is mapped
++		std::string reflector = linkedReflector(DATA_MODE::M17);
++		if (!reflector.empty() && ((destination == "ALL") || (destination == "INFO") || (destination == reflector)) && m17TargetUsed(reflector)) {
++			m_net.reflector = reflector;
++			destination     = reflector;
++		}
++
++		if (voice) {
++			std::string dst = findBySecond(m_dstarM17Dests, destination, true);
++			if (dst != NULL_CALLSIGN) {
++				LogDebug("D-Star <= M17, %s>%s <- %s>%s", base.c_str(), dst.c_str(), source.c_str(), destination.c_str());
++
++				m_rf.m_mode            = DATA_MODE::DSTAR;
++				m_rf.DStar.srcCallsign = base;
++				m_rf.DStar.dstCallsign = dst;
++
++				begin();
++			}
++
++			if (m_rf.m_mode == DATA_MODE::NONE) {
++				std::pair<uint8_t, uint32_t> slotTG = find(m_dmrM17TGs, destination);
++				if (slotTG.second != NULL_ID32) {
++					uint32_t srcId = dmrId(base);
++					if (srcId != NULL_ID32) {
++						LogDebug("DMR <= M17, %u>%u:TG%u <- %s>%s", srcId, slotTG.first, slotTG.second, source.c_str(), destination.c_str());
++
++						m_rf.m_mode    = DATA_MODE::DMR;
++						m_rf.DMR.slot  = slotTG.first;
++						m_rf.DMR.srcId = srcId;
++						m_rf.DMR.dstId = slotTG.second;
++						m_rf.DMR.group = true;
++
++						begin();
++					}
++				}
++			}
++
++			if (m_rf.m_mode == DATA_MODE::NONE) {
++				uint8_t dgId = find(m_ysfM17DGIds, destination);
++				if (dgId != NULL_DGID) {
++					LogDebug("YSF <= M17, %s>%u <- %s>%s", base.c_str(), dgId, source.c_str(), destination.c_str());
++
++					m_rf.m_mode       = DATA_MODE::YSF;
++					m_rf.YSF.callsign = base;
++					m_rf.YSF.dgId     = dgId;
++
++					begin();
++				}
++			}
++
++			if (m_rf.m_mode == DATA_MODE::NONE) {
++				uint32_t tg = find(m_p25M17TGs, destination);
++				if (tg != NULL_ID32) {
++					uint32_t srcId = dmrId(base);
++					if (srcId != NULL_ID32) {
++						LogDebug("P25 <= M17, %u>TG%u <- %s>%s", srcId, tg, source.c_str(), destination.c_str());
++
++						m_rf.m_mode    = DATA_MODE::P25;
++						m_rf.P25.srcId = srcId;
++						m_rf.P25.dstId = tg;
++						m_rf.P25.group = true;
++
++						begin();
++					}
++				}
++			}
++
++			if (m_rf.m_mode == DATA_MODE::NONE) {
++				uint16_t tg = find(m_nxdnM17TGs, destination);
++				if (tg != NULL_ID16) {
++					uint16_t srcId = nxdnId(base);
++					if (srcId != NULL_ID16) {
++						LogDebug("NXDN <= M17, %u>TG%u <- %s>%s", srcId, tg, source.c_str(), destination.c_str());
++
++						m_rf.m_mode     = DATA_MODE::NXDN;
++						m_rf.NXDN.srcId = srcId;
++						m_rf.NXDN.dstId = tg;
++						m_rf.NXDN.group = true;
++
++						begin();
++					}
++				}
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			if (m_toM17) {
++				LogDebug("M17 <= M17, %s>%s <- %s>%s", source.c_str(), destination.c_str(), source.c_str(), destination.c_str());
++
++				m_rf.m_mode          = DATA_MODE::M17;
++				m_rf.M17.srcCallsign = source;
++				m_rf.M17.dstCallsign = destination;
++
++				begin();
++			}
++		}
++
++		if (m_rf.m_mode == DATA_MODE::NONE) {
++			LogDebug(" <= M17, <- %s>%s", source.c_str(), destination.c_str());
++
++			begin();
++
++			m_net.reset();
++		}
++	}
++}
++
++void CMetaData::getM17(NETWORK network, std::string& source, std::string& destination) const
++{
++	switch (network) {
++	case NETWORK::RF:
++		assert(m_rf.m_mode == DATA_MODE::M17);
++		source      = m_rf.M17.srcCallsign;
++		destination = m_rf.M17.dstCallsign;
++		break;
++
++	case NETWORK::NET:
++		assert(m_net.m_mode == DATA_MODE::M17);
++		source      = m_net.M17.srcCallsign;
++		destination = m_net.M17.dstCallsign;
++		break;
++
++	default:
++		break;
++	}
++}
++
++// std::string <=> std::string, bySecond picks which side is the key
++std::string CMetaData::findBySecond(const std::vector<std::pair<std::string, std::string>>& mapping, const std::string& key, bool bySecond) const
++{
++	for (const auto& it : mapping) {
++		if (bySecond && (it.second == key))
++			return it.first;
++		if (!bySecond && (it.first == key))
++			return it.second;
++	}
++
++	return NULL_CALLSIGN;
++}
++
+ void CMetaData::setRaw(const uint8_t* data, uint16_t length)
+ {
+ 	assert(data != nullptr);
+@@ -1898,6 +2469,8 @@ void CMetaData::reset()
+ 	m_length    = 0U;
+ 	m_count     = 0U;
+ 	m_rawLength = 0U;
++	m_ysfInVW   = false;
++	m_ysfVW     = false;
+ 
+ 	m_direction = DIRECTION::NONE;
+ }
+@@ -2424,6 +2997,194 @@ void CMetaData::stringToBytes(uint8_t* str, size_t length, const std::string& ca
+ 		str[i] = callsign[i];
+ }
+ 
++void CMetaData::setReflectorLinks(CReflectorLinks* links)
++{
++	m_links = links;
++}
++
++void CMetaData::setYSFReflectors(const std::vector<std::string>& reflectors)
++{
++	m_ysfReflectors = reflectors;
++}
++
++void CMetaData::setDMRYSFRanges(const std::vector<std::tuple<uint8_t, uint32_t, uint32_t>>& ranges)
++{
++	m_dmrYSFRanges = ranges;
++}
++
++// A call has found its way: one to a reflector first has the gateway
++// link to it, and then goes to the reflector's general destination
++void CMetaData::begin()
++{
++	if ((m_direction == DIRECTION::RF_TO_NET) && (m_links != nullptr) &&
++	    (m_net.m_mode != DATA_MODE::NONE) && (m_net.m_mode != m_rf.m_mode)) {
++		switch (m_net.m_mode) {
++		case DATA_MODE::DSTAR:
++			if (m_links->isEnabled(DATA_MODE::DSTAR) && CReflectorLinks::isDStarReflector(m_net.DStar.dstCallsign)) {
++				m_net.reflector         = CReflectorLinks::dstarTarget(m_net.DStar.dstCallsign);
++				m_net.DStar.dstCallsign = "CQCQCQ";
++				m_links->link(DATA_MODE::DSTAR, m_net.reflector);
++			}
++			break;
++
++		case DATA_MODE::YSF:
++			if (m_net.YSF.dgId >= YSF_REFLECTOR_DGID) {
++				unsigned int n = m_net.YSF.dgId - YSF_REFLECTOR_DGID;
++				if (n < m_ysfReflectors.size())
++					m_net.reflector = m_ysfReflectors.at(n);
++				m_net.YSF.dgId = 0U;
++			}
++			if (!m_net.reflector.empty())
++				m_links->link(DATA_MODE::YSF, m_net.reflector);
++			break;
++
++		case DATA_MODE::M17:
++			// M17Gateway links itself when a call goes to a reflector module
++			if (CReflectorLinks::isM17Reflector(m_net.M17.dstCallsign)) {
++				m_net.reflector = m_net.M17.dstCallsign;
++				m_links->link(DATA_MODE::M17, m_net.reflector);
++			}
++			break;
++
++		default:
++			break;
++		}
++	}
++
++	writeJSONStatus();
++}
++
++std::string CMetaData::linkedReflector(DATA_MODE mode) const
++{
++	if (m_links == nullptr)
++		return std::string();
++
++	return m_links->getLinked(mode);
++}
++
++bool CMetaData::dstarTargetUsed(const std::string& target) const
++{
++	std::string text = target;
++	text.erase(text.find_last_not_of(' ') + 1U);
++
++	for (const auto& it : m_dmrDStarTGs) {
++		if (std::get<2>(it) == text)
++			return true;
++	}
++	for (const auto& it : m_ysfDStarDGIds) {
++		if (it.second == text)
++			return true;
++	}
++	for (const auto& it : m_p25DStarTGs) {
++		if (it.second == text)
++			return true;
++	}
++	for (const auto& it : m_nxdnDStarTGs) {
++		if (it.second == text)
++			return true;
++	}
++	for (const auto& it : m_m17DStarDests) {
++		if (it.second == text)
++			return true;
++	}
++
++	return false;
++}
++
++bool CMetaData::ysfTargetUsed(uint8_t dgId) const
++{
++	for (const auto& it : m_dstarYSFDests) {
++		if (it.second == dgId)
++			return true;
++	}
++	for (const auto& it : m_dmrYSFTGs) {
++		if (std::get<2>(it) == dgId)
++			return true;
++	}
++	for (const auto& it : m_p25YSFTGs) {
++		if (it.second == dgId)
++			return true;
++	}
++	for (const auto& it : m_nxdnYSFTGs) {
++		if (it.second == dgId)
++			return true;
++	}
++	for (const auto& it : m_m17YSFDests) {
++		if (it.second == dgId)
++			return true;
++	}
++
++	return false;
++}
++
++bool CMetaData::m17TargetUsed(const std::string& target) const
++{
++	for (const auto& it : m_dstarM17Dests) {
++		if (it.second == target)
++			return true;
++	}
++	for (const auto& it : m_dmrM17TGs) {
++		if (std::get<2>(it) == target)
++			return true;
++	}
++	for (const auto& it : m_ysfM17DGIds) {
++		if (it.second == target)
++			return true;
++	}
++	for (const auto& it : m_p25M17TGs) {
++		if (it.second == target)
++			return true;
++	}
++	for (const auto& it : m_nxdnM17TGs) {
++		if (it.second == target)
++			return true;
++	}
++
++	return false;
++}
++
++uint8_t CMetaData::ysfReflectorDGId(const std::string& target) const
++{
++	for (unsigned int i = 0U; i < m_ysfReflectors.size(); i++) {
++		if (m_ysfReflectors.at(i) == target)
++			return uint8_t(YSF_REFLECTOR_DGID + i);
++	}
++
++	return INVALID_DGID;
++}
++
++// YSF reflector number => DMR talk group, through the first range that has it
++bool CMetaData::findYSFRange(uint32_t number, uint8_t& slot, uint32_t& tg) const
++{
++	if (number == 0U)
++		return false;
++
++	for (const auto& it : m_dmrYSFRanges) {
++		uint32_t from = std::get<1>(it);
++		uint32_t to   = std::get<2>(it);
++		if ((from + number) <= to) {
++			slot = std::get<0>(it);
++			tg   = from + number;
++			return true;
++		}
++	}
++
++	return false;
++}
++
++// DMR talk group => YSF reflector number
++bool CMetaData::findYSFRange(uint8_t slot, uint32_t tg, uint32_t& number) const
++{
++	for (const auto& it : m_dmrYSFRanges) {
++		if ((std::get<0>(it) == slot) && (tg >= std::get<1>(it)) && (tg <= std::get<2>(it))) {
++			number = tg - std::get<1>(it);
++			return (number > 0U) && (number <= 99999U);
++		}
++	}
++
++	return false;
++}
++
+ void CMetaData::writeJSONStatus(const std::string& action) const
+ {
+ 	nlohmann::json json;
+@@ -2475,6 +3236,12 @@ nlohmann::json CMetaData::createAddress(const CDestination& destination) const
+ 
+ 	json["mode"] = CUtils::getModeName(destination.m_mode);
+ 
++	if (!destination.reflector.empty()) {
++		std::string reflector = destination.reflector;
++		reflector.erase(reflector.find_last_not_of(' ') + 1U);
++		json["reflector"] = reflector;
++	}
++
+ 	switch (destination.m_mode) {
+ 	case DATA_MODE::DSTAR:
+ 		json["src_callsign"] = destination.DStar.srcCallsign;
+@@ -2503,6 +3270,10 @@ nlohmann::json CMetaData::createAddress(const CDestination& destination) const
+ 	case DATA_MODE::FM:
+ 		json["src_callsign"] = destination.FM.callsign;
+ 		break;
++	case DATA_MODE::M17:
++		json["src_callsign"] = destination.M17.srcCallsign;
++		json["dst_callsign"] = destination.M17.dstCallsign;
++		break;
+ 	default:
+ 		break;
+ 	}
+diff --git a/MetaData.h b/MetaData.h
+index 39178dd..8e42a2a 100644
+--- a/MetaData.h
++++ b/MetaData.h
+@@ -21,6 +21,7 @@
+ 
+ #include "TranscoderDefines.h"
+ #include "Transcoder.h"
++#include "ReflectorLinks.h"
+ #include "NXDNLookup.h"
+ #include "DMRLookup.h"
+ #include "Defines.h"
+@@ -40,10 +41,14 @@ public:
+ 	void reset()
+ 	{
+ 		m_mode = DATA_MODE::NONE;
++		reflector.clear();
+ 	}
+ 
+ 	DATA_MODE m_mode;
+ 
++	// The reflector a Net side call goes to, or comes from
++	std::string reflector;
++
+ 	struct {
+ 		std::string srcCallsign;
+ 		std::string dstCallsign;
+@@ -76,6 +81,11 @@ public:
+ 	struct {
+ 		std::string callsign;
+ 	} FM;
++
++	struct {
++		std::string srcCallsign;
++		std::string dstCallsign;
++	} M17;
+ };
+ 
+ class CMetaData {
+@@ -93,7 +103,7 @@ public:
+ 	DATA_MODE getRFMode() const;
+ 	DATA_MODE getNetMode() const;
+ 
+-	void setThroughModes(bool toDStar, bool toDMR1, bool toDMR2, bool toYSF, bool toP25, bool toNXDN, bool toFM);
++	void setThroughModes(bool toDStar, bool toDMR1, bool toDMR2, bool toYSF, bool toP25, bool toNXDN, bool toFM, bool toM17);
+ 
+ 	bool setDMRLookup(const std::string& filename, unsigned int reloadTime);
+ 	bool setNXDNLookup(const std::string& filename, unsigned int reloadTime);
+@@ -130,6 +140,22 @@ public:
+ 	void setNXDNP25TGs(const std::vector<std::pair<uint16_t, uint32_t>>& tgs);
+ 	void setNXDNFMTG(uint16_t tg);
+ 
++	void setDStarM17Dests(const std::vector<std::pair<std::string, std::string>>& dests);
++	void setDMRM17TGs(const std::vector<std::tuple<uint8_t, uint32_t, std::string>>& tgs);
++	void setYSFM17DGIds(const std::vector<std::pair<uint8_t, std::string>>& dgIds);
++	void setP25M17TGs(const std::vector<std::pair<uint32_t, std::string>>& tgs);
++	void setNXDNM17TGs(const std::vector<std::pair<uint16_t, std::string>>& tgs);
++
++	void setM17DStarDests(const std::vector<std::pair<std::string, std::string>>& dests);
++	void setM17DMRDests(const std::vector<std::tuple<std::string, uint8_t, uint32_t>>& dests);
++	void setM17YSFDests(const std::vector<std::pair<std::string, uint8_t>>& dests);
++	void setM17P25Dests(const std::vector<std::pair<std::string, uint32_t>>& dests);
++	void setM17NXDNDests(const std::vector<std::pair<std::string, uint16_t>>& dests);
++
++	void setReflectorLinks(CReflectorLinks* links);
++	void setYSFReflectors(const std::vector<std::string>& reflectors);
++	void setDMRYSFRanges(const std::vector<std::tuple<uint8_t, uint32_t, uint32_t>>& ranges);
++
+ 	bool open();
+ 
+ 	void setDStar(NETWORK network, const uint8_t* source, const uint8_t* destination);
+@@ -138,6 +164,7 @@ public:
+ 	void setNXDN(NETWORK network, uint16_t source, uint16_t destination, bool group);
+ 	void setP25(NETWORK network, uint32_t source, uint32_t destination, bool group);
+ 	void setFM(NETWORK network, const uint8_t* source);
++	void setM17(NETWORK network, const std::string& source, const std::string& destination, bool voice);
+ 
+ 	void setEnd();
+ 	void setLost();
+@@ -148,6 +175,7 @@ public:
+ 	void getNXDN(NETWORK network, uint16_t& source, uint16_t& destination, bool& group) const;
+ 	void getP25(NETWORK network, uint32_t& source, uint32_t& destination, bool& group) const;
+ 	void getFM(NETWORK network, uint8_t* source) const;
++	void getM17(NETWORK network, std::string& source, std::string& destination) const;
+ 
+ 	void     setRaw(const uint8_t* data, uint16_t length);
+ 	bool     setData(const uint8_t* data);
+@@ -160,6 +188,12 @@ public:
+ 
+ 	bool isEnd() const;
+ 
++	// YSF voice: DN (AMBE+2, VD mode 2) or VW (IMBE, voice full rate).
++	// The YSF network says what a caller sends; toward YSF, VW carries
++	// IMBE and Codec2 sources (P25, M17, FM), DN the rest.
++	void setYSFInputVW(bool vw);
++	bool isYSFVW() const;
++
+ 	bool isTranscode() const;
+ 
+ 	void clock(unsigned int ms);
+@@ -169,6 +203,7 @@ public:
+ 	void close();
+ 
+ private:
++	static bool vwSource(DATA_MODE mode);
+ 	CTranscoder m_transcoder;
+ 	std::string m_defaultCallsign;
+ 	uint32_t    m_defaultDMRId;
+@@ -184,6 +219,7 @@ private:
+ 	bool        m_toP25;
+ 	bool        m_toNXDN;
+ 	bool        m_toFM;
++	bool        m_toM17;
+ 
+ 	std::vector<std::tuple<std::string, uint8_t, uint32_t>> m_dstarDMRDests;
+ 	std::vector<std::pair<std::string, uint8_t>>            m_dstarYSFDests;
+@@ -217,6 +253,22 @@ private:
+ 	std::vector<std::pair<uint16_t, uint32_t>>              m_nxdnP25TGs;
+ 	uint16_t                                                m_nxdnFMTG;
+ 
++	std::vector<std::pair<std::string, std::string>>        m_dstarM17Dests;
++	std::vector<std::tuple<uint8_t, uint32_t, std::string>> m_dmrM17TGs;
++	std::vector<std::pair<uint8_t, std::string>>            m_ysfM17DGIds;
++	std::vector<std::pair<uint32_t, std::string>>           m_p25M17TGs;
++	std::vector<std::pair<uint16_t, std::string>>           m_nxdnM17TGs;
++
++	std::vector<std::pair<std::string, std::string>>        m_m17DStarDests;
++	std::vector<std::tuple<std::string, uint8_t, uint32_t>> m_m17DMRDests;
++	std::vector<std::pair<std::string, uint8_t>>            m_m17YSFDests;
++	std::vector<std::pair<std::string, uint32_t>>           m_m17P25Dests;
++	std::vector<std::pair<std::string, uint16_t>>           m_m17NXDNDests;
++
++	CReflectorLinks*                                        m_links;
++	std::vector<std::string>                                m_ysfReflectors;
++	std::vector<std::tuple<uint8_t, uint32_t, uint32_t>>    m_dmrYSFRanges;
++
+ 	DIRECTION    m_direction;
+ 	CDestination m_rf;
+ 	CDestination m_net;
+@@ -226,6 +278,8 @@ private:
+ 	uint8_t*     m_rawData;
+ 	uint16_t     m_rawLength;
+ 	uint16_t     m_count;
++	bool         m_ysfInVW;
++	bool         m_ysfVW;
+ 
+ 	// uint8_t <=> std::string
+ 	uint8_t find(const std::vector<std::pair<std::string, uint8_t>>& mapping, const std::string& dest) const;
+@@ -299,6 +353,9 @@ private:
+ 	std::pair<uint8_t, uint32_t> find(const std::vector<std::tuple<uint8_t, uint32_t, uint8_t>>& mapping, uint8_t dgId) const;
+ 	uint8_t find(const std::vector<std::tuple<uint8_t, uint32_t, uint8_t>>& mapping, uint8_t slot, uint32_t tgid) const;
+ 
++	// std::string <=> std::string
++	std::string findBySecond(const std::vector<std::pair<std::string, std::string>>& mapping, const std::string& key, bool bySecond) const;
++
+ 	std::string bytesToString(const uint8_t* str, size_t length) const;
+ 	void stringToBytes(uint8_t* str, size_t length, const std::string& callsign) const;
+ 
+@@ -307,6 +364,15 @@ private:
+ 	std::string dmrCallsign(uint32_t id) const;
+ 	std::string nxdnCallsign(uint16_t id) const;
+ 
++	void begin();
++	std::string linkedReflector(DATA_MODE mode) const;
++	bool dstarTargetUsed(const std::string& target) const;
++	bool ysfTargetUsed(uint8_t dgId) const;
++	bool m17TargetUsed(const std::string& target) const;
++	uint8_t ysfReflectorDGId(const std::string& target) const;
++	bool findYSFRange(uint32_t number, uint8_t& slot, uint32_t& tg) const;
++	bool findYSFRange(uint8_t slot, uint32_t tg, uint32_t& number) const;
++
+ 	void writeJSONStatus(const std::string& action = "") const;
+ 	
+ 	nlohmann::json createAddress(const CDestination& destination) const;
+diff --git a/ReflectorLinks.cpp b/ReflectorLinks.cpp
+new file mode 100644
+index 0000000..bfc7d80
+--- /dev/null
++++ b/ReflectorLinks.cpp
+@@ -0,0 +1,328 @@
++/*
++ *   Copyright (C) 2026 by Chip Cuccio W0CHP
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#include "ReflectorLinks.h"
++#include "Log.h"
++
++#include <nlohmann/json.hpp>
++
++#include <algorithm>
++#include <cassert>
++
++// The gateways' own reports of a link we asked for are ignored for this
++// long, as they say "unlinked" from the old one before "linking"
++const unsigned int REPORT_HOLD_MS = 3000U;
++
++const unsigned int DSTAR_CALLSIGN_LENGTH = 8U;
++
++static CReflectorLinks* links = nullptr;
++
++static std::string trim(const std::string& text)
++{
++	std::string::size_type end = text.find_last_not_of(' ');
++	return (end == std::string::npos) ? std::string() : text.substr(0U, end + 1U);
++}
++
++static bool digits(const std::string& text)
++{
++	return !text.empty() && std::all_of(text.cbegin(), text.cend(), [](char c) { return (c >= '0') && (c <= '9'); });
++}
++
++CReflectorLinks::CReflectorLinks() :
++m_mqtt(nullptr),
++m_repeater(),
++m_reconnect("never"),
++m_dstar(),
++m_ysf(),
++m_m17(),
++m_mutex()
++{
++	m_dstar.m_hasSent = m_ysf.m_hasSent = m_m17.m_hasSent = false;
++
++	links = this;
++}
++
++CReflectorLinks::~CReflectorLinks()
++{
++	links = nullptr;
++}
++
++void CReflectorLinks::setDStar(const std::string& gateway, const std::string& repeater, const std::string& reconnect)
++{
++	m_dstar.m_gateway = gateway;
++	m_repeater        = repeater;
++
++	if (!reconnect.empty())
++		m_reconnect = reconnect;
++}
++
++void CReflectorLinks::setYSF(const std::string& gateway)
++{
++	m_ysf.m_gateway = gateway;
++}
++
++void CReflectorLinks::setM17(const std::string& gateway)
++{
++	m_m17.m_gateway = gateway;
++}
++
++void CReflectorLinks::addSubscriptions(std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>& subscriptions) const
++{
++	if (!m_dstar.m_gateway.empty())
++		subscriptions.push_back(std::make_pair(m_dstar.m_gateway + "/json", CReflectorLinks::onDStar));
++	if (!m_ysf.m_gateway.empty())
++		subscriptions.push_back(std::make_pair(m_ysf.m_gateway + "/json", CReflectorLinks::onYSF));
++	if (!m_m17.m_gateway.empty())
++		subscriptions.push_back(std::make_pair(m_m17.m_gateway + "/json", CReflectorLinks::onM17));
++}
++
++void CReflectorLinks::setMQTT(CMQTTConnection* mqtt)
++{
++	m_mqtt = mqtt;
++}
++
++bool CReflectorLinks::isEnabled(DATA_MODE mode) const
++{
++	const CLink* link = find(mode);
++	return (link != nullptr) && !link->m_gateway.empty();
++}
++
++std::string CReflectorLinks::getLinked(DATA_MODE mode) const
++{
++	std::lock_guard<std::mutex> lock(m_mutex);
++
++	const CLink* link = find(mode);
++	if ((link == nullptr) || link->m_gateway.empty())
++		return std::string();
++
++	return link->m_linked;
++}
++
++void CReflectorLinks::link(DATA_MODE mode, const std::string& target)
++{
++	std::lock_guard<std::mutex> lock(m_mutex);
++
++	CLink* link = find(mode);
++	if ((link == nullptr) || link->m_gateway.empty())
++		return;
++
++	if (link->m_linked == target)
++		return;
++
++	std::string command;
++	switch (mode) {
++	case DATA_MODE::DSTAR: {
++			std::string repeater  = m_repeater;
++			std::string reflector = target;
++			std::replace(repeater.begin(), repeater.end(), ' ', '_');
++			std::replace(reflector.begin(), reflector.end(), ' ', '_');
++			command = "Link " + repeater + " " + m_reconnect + " " + reflector;
++		}
++		break;
++
++	case DATA_MODE::YSF:
++		if (target.compare(0U, 4U, "FCS:") == 0)
++			command = "LinkFCS " + target.substr(4U);
++		else
++			command = "LinkYSF " + target.substr(4U);
++		break;
++
++	default:
++		// M17 links in band: the call itself goes to the reflector module
++		break;
++	}
++
++	if (!command.empty()) {
++		if (m_mqtt == nullptr)
++			return;
++
++		std::string topic = link->m_gateway + "/command";
++		if (!m_mqtt->publish(topic.c_str(), command)) {
++			LogWarning("Unable to ask %s to link to %s", link->m_gateway.c_str(), trim(target).c_str());
++			return;
++		}
++
++		LogMessage("Asking %s to link to %s", link->m_gateway.c_str(), trim(target).c_str());
++	}
++
++	link->m_linked  = target;
++	link->m_sent    = std::chrono::steady_clock::now();
++	link->m_hasSent = true;
++}
++
++void CReflectorLinks::process(DATA_MODE mode, const unsigned char* data, unsigned int length)
++{
++	assert(data != nullptr);
++
++	nlohmann::json json = nlohmann::json::parse(data, data + length, nullptr, false);
++	if (json.is_discarded() || !json.is_object() || !json.contains("link"))
++		return;
++
++	const nlohmann::json& report = json["link"];
++	if (!report.is_object() || !report.contains("action") || !report["action"].is_string())
++		return;
++
++	std::string action    = report["action"].get<std::string>();
++	std::string reflector = (report.contains("reflector") && report["reflector"].is_string()) ? report["reflector"].get<std::string>() : "";
++	std::string protocol  = (report.contains("protocol") && report["protocol"].is_string()) ? report["protocol"].get<std::string>() : "";
++	std::string reason    = (report.contains("reason") && report["reason"].is_string()) ? report["reason"].get<std::string>() : "";
++
++	std::lock_guard<std::mutex> lock(m_mutex);
++
++	CLink* link = find(mode);
++	if (link == nullptr)
++		return;
++
++	// DStarGateway serves several repeaters, only ours counts
++	if (mode == DATA_MODE::DSTAR) {
++		std::string repeater = (report.contains("repeater") && report["repeater"].is_string()) ? report["repeater"].get<std::string>() : "";
++		if (trim(repeater) != trim(m_repeater))
++			return;
++	}
++
++	if (link->m_hasSent) {
++		auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - link->m_sent).count();
++		if (ms < REPORT_HOLD_MS)
++			return;
++	}
++
++	std::string linked;
++
++	if ((action == "linking") || (action == "relinking")) {
++		switch (mode) {
++		case DATA_MODE::DSTAR:
++			linked = dstarTarget(reflector);
++			break;
++
++		case DATA_MODE::YSF:
++			if (protocol == "fcs") {
++				// FCS reflectors are reported as "FCS00112"
++				if ((reflector.size() == 8U) && digits(reflector.substr(3U)))
++					linked = "FCS:" + reflector.substr(3U);
++				else
++					linked = "FCS:?";
++			} else {
++				// YSF reflectors are reported by name, so only a link we made is known
++				if ((link->m_linked.compare(0U, 4U, "YSF:") == 0) && ((reason == "established") || (action == "relinking")))
++					linked = link->m_linked;
++				else
++					linked = "YSF:?";
++			}
++			break;
++
++		default:
++			linked = trim(reflector);
++			break;
++		}
++	} else if ((action != "unlinked") && (action != "failed")) {
++		return;
++	}
++
++	if (linked != link->m_linked) {
++		if (linked.empty())
++			LogDebug("%s is not linked", link->m_gateway.c_str());
++		else
++			LogDebug("%s is linked to %s", link->m_gateway.c_str(), trim(linked).c_str());
++	}
++
++	link->m_linked = linked;
++}
++
++CReflectorLinks::CLink* CReflectorLinks::find(DATA_MODE mode)
++{
++	switch (mode) {
++	case DATA_MODE::DSTAR:
++		return &m_dstar;
++	case DATA_MODE::YSF:
++		return &m_ysf;
++	case DATA_MODE::M17:
++		return &m_m17;
++	default:
++		return nullptr;
++	}
++}
++
++const CReflectorLinks::CLink* CReflectorLinks::find(DATA_MODE mode) const
++{
++	switch (mode) {
++	case DATA_MODE::DSTAR:
++		return &m_dstar;
++	case DATA_MODE::YSF:
++		return &m_ysf;
++	case DATA_MODE::M17:
++		return &m_m17;
++	default:
++		return nullptr;
++	}
++}
++
++// "XRF493 E", "XRF757 A", "XLX493 E" or "DCS006 B": a reflector and its module
++bool CReflectorLinks::isDStarReflector(const std::string& target)
++{
++	std::string text = dstarTarget(target);
++
++	if ((text.compare(0U, 3U, "REF") != 0) && (text.compare(0U, 3U, "XRF") != 0) &&
++	    (text.compare(0U, 3U, "XLX") != 0) && (text.compare(0U, 3U, "DCS") != 0))
++		return false;
++
++	char module = text.at(DSTAR_CALLSIGN_LENGTH - 1U);
++	return (module >= 'A') && (module <= 'Z');
++}
++
++// "YSF:21493" or "FCS:00112"
++bool CReflectorLinks::isYSFReflector(const std::string& target)
++{
++	if (target.size() != 9U)
++		return false;
++
++	if ((target.compare(0U, 4U, "YSF:") != 0) && (target.compare(0U, 4U, "FCS:") != 0))
++		return false;
++
++	return digits(target.substr(4U));
++}
++
++// "M17-493 C"
++bool CReflectorLinks::isM17Reflector(const std::string& target)
++{
++	return target.compare(0U, 4U, "M17-") == 0;
++}
++
++std::string CReflectorLinks::dstarTarget(const std::string& target)
++{
++	std::string text = target;
++	text.resize(DSTAR_CALLSIGN_LENGTH, ' ');
++	return text;
++}
++
++void CReflectorLinks::onDStar(const unsigned char* data, unsigned int length)
++{
++	if (links != nullptr)
++		links->process(DATA_MODE::DSTAR, data, length);
++}
++
++void CReflectorLinks::onYSF(const unsigned char* data, unsigned int length)
++{
++	if (links != nullptr)
++		links->process(DATA_MODE::YSF, data, length);
++}
++
++void CReflectorLinks::onM17(const unsigned char* data, unsigned int length)
++{
++	if (links != nullptr)
++		links->process(DATA_MODE::M17, data, length);
++}
+diff --git a/ReflectorLinks.h b/ReflectorLinks.h
+new file mode 100644
+index 0000000..4b2b57e
+--- /dev/null
++++ b/ReflectorLinks.h
+@@ -0,0 +1,86 @@
++/*
++ *   Copyright (C) 2026 by Chip Cuccio W0CHP
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
++#if !defined(ReflectorLinks_H)
++#define	ReflectorLinks_H
++
++#include "MQTTConnection.h"
++#include "Defines.h"
++
++#include <chrono>
++#include <string>
++#include <vector>
++#include <mutex>
++
++// Which reflector each gateway is linked to, and asking it to link to
++// another one. A target is written as the mapping tables write it:
++// "XRF493 E" for D-Star, "YSF:21493" or "FCS:00112" for System Fusion,
++// and "M17-493 C" for M17. The gateways report their links on their
++// "json" MQTT topics, so a link made some other way is followed too.
++class CReflectorLinks {
++public:
++	CReflectorLinks();
++	~CReflectorLinks();
++
++	void setDStar(const std::string& gateway, const std::string& repeater, const std::string& reconnect);
++	void setYSF(const std::string& gateway);
++	void setM17(const std::string& gateway);
++
++	void addSubscriptions(std::vector<std::pair<std::string, void (*)(const unsigned char*, unsigned int)>>& subscriptions) const;
++
++	void setMQTT(CMQTTConnection* mqtt);
++
++	bool isEnabled(DATA_MODE mode) const;
++
++	std::string getLinked(DATA_MODE mode) const;
++
++	void link(DATA_MODE mode, const std::string& target);
++
++	static bool isDStarReflector(const std::string& target);
++	static bool isYSFReflector(const std::string& target);
++	static bool isM17Reflector(const std::string& target);
++
++	static std::string dstarTarget(const std::string& target);
++
++private:
++	struct CLink {
++		std::string                           m_gateway;
++		std::string                           m_linked;
++		std::chrono::steady_clock::time_point m_sent;
++		bool                                  m_hasSent;
++	};
++
++	CMQTTConnection*   m_mqtt;
++	std::string        m_repeater;
++	std::string        m_reconnect;
++	CLink              m_dstar;
++	CLink              m_ysf;
++	CLink              m_m17;
++	mutable std::mutex m_mutex;
++
++	CLink*       find(DATA_MODE mode);
++	const CLink* find(DATA_MODE mode) const;
++
++	void process(DATA_MODE mode, const unsigned char* data, unsigned int length);
++
++	static void onDStar(const unsigned char* data, unsigned int length);
++	static void onYSF(const unsigned char* data, unsigned int length);
++	static void onM17(const unsigned char* data, unsigned int length);
++};
++
++#endif
+diff --git a/Transcoder.cpp b/Transcoder.cpp
+index 67807f4..9f10988 100644
+--- a/Transcoder.cpp
++++ b/Transcoder.cpp
+@@ -140,6 +140,9 @@ bool CTranscoder::open()
+ 	case HAS_2AMBE_CHIPS:
+ 		LogInfo("Transcoder has 2 AMBE chips");
+ 		break;
++	case HAS_SOFTWARE_VOCODER:
++		LogInfo("Transcoder is a software vocoder, every conversion is available");
++		break;
+ 	default:
+ 		LogInfo("Transcoder has no AMBE chips");
+ 		break;
+@@ -417,6 +420,7 @@ bool CTranscoder::validateOptions() const
+ 		break;
+ 
+ 	case HAS_2AMBE_CHIPS:
++	case HAS_SOFTWARE_VOCODER:
+ 		break;
+ 
+ 	default:
+diff --git a/TranscoderDefines.h b/TranscoderDefines.h
+index 423a926..397679e 100644
+--- a/TranscoderDefines.h
++++ b/TranscoderDefines.h
+@@ -99,6 +99,7 @@ const uint16_t GET_CAPABILITIES_AMBE_TYPE_POS = 4U;
+ const uint8_t  NO_AMBE_CHIP    = 0U;
+ const uint8_t  HAS_1AMBE_CHIP  = 1U;
+ const uint8_t  HAS_2AMBE_CHIPS = 2U;
++const uint8_t  HAS_SOFTWARE_VOCODER = 3U;
+ 
+ // Set Mode layout
+ const uint16_t INPUT_MODE_POS  = 4U;
+diff --git a/Utils.cpp b/Utils.cpp
+index 749d375..d6afb72 100644
+--- a/Utils.cpp
++++ b/Utils.cpp
+@@ -183,6 +183,8 @@ std::string CUtils::getModeName(DATA_MODE mode)
+ 			return "NXDN";
+ 		case DATA_MODE::FM:
+ 			return "FM";
++		case DATA_MODE::M17:
++			return "M17";
+ 		case DATA_MODE::NONE:
+ 			return "None";
+ 		default:
+diff --git a/Version.h b/Version.h
+index 993ec5a..a1e95e1 100644
+--- a/Version.h
++++ b/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20260518";
++const char* VERSION = "20260518_WPSD";
+ 
+ #endif
+diff --git a/YSFDefines.h b/YSFDefines.h
+index 38fe4c4..bf794b9 100644
+--- a/YSFDefines.h
++++ b/YSFDefines.h
+@@ -58,6 +58,9 @@ const uint8_t YSF_MR_DIRECT   = 0x00U;
+ const uint8_t YSF_MR_NOT_BUSY = 0x01U;
+ const uint8_t YSF_MR_BUSY     = 0x02U;
+ 
++// One IMBE frame of silence, unpacked (u0..u7), as YSF VW carries it
++const uint8_t YSFVW_SILENCE[] = {0x04U, 0x0CU, 0xFDU, 0x7BU, 0xFBU, 0x7DU, 0xF2U, 0x7BU, 0x3DU, 0x9EU, 0x44U};
++
+ const uint8_t YSFDN_SILENCE[] = {0xFFU, 0xF0U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+ 
+ const uint8_t YSF_NULL_CALLSIGN1[] = {0x20U, 0x20U, 0x20U, 0x20U, 0x20U, 0x20U, 0x20U, 0x20U, 0x20U, 0x20U};
+diff --git a/YSFNetwork.cpp b/YSFNetwork.cpp
+index fbf1454..5344d90 100644
+--- a/YSFNetwork.cpp
++++ b/YSFNetwork.cpp
+@@ -21,6 +21,8 @@
+ #include "YSFDefines.h"
+ #include "YSFNetwork.h"
+ #include "YSFFICH.h"
++#include "Golay24128.h"
++#include "Hamming.h"
+ #include "Utils.h"
+ #include "Log.h"
+ 
+@@ -30,6 +32,114 @@
+ 
+ const unsigned int BUFFER_LENGTH = 200U;
+ 
++// YSF VW (voice full rate) carries IMBE: five 144-bit voice channels in a
++// frame, each Golay (23,12) x4, Hamming (15,11) x3 and 7 bits, whitened
++// and interleaved. Their 88 voice bits are the Transcoder's IMBE frame.
++const unsigned int YSFVW_VCH_LENGTH = 18U;
++
++const unsigned int YSFVW_INTERLEAVE[] = {
++	0,  7, 12, 19, 24, 31, 36, 43, 48, 55, 60, 67, 72, 79, 84, 91,  96, 103, 108, 115, 120, 127, 132, 139,
++	1,  6, 13, 18, 25, 30, 37, 42, 49, 54, 61, 66, 73, 78, 85, 90,  97, 102, 109, 114, 121, 126, 133, 138,
++	2,  9, 14, 21, 26, 33, 38, 45, 50, 57, 62, 69, 74, 81, 86, 93,  98, 105, 110, 117, 122, 129, 134, 141,
++	3,  8, 15, 20, 27, 32, 39, 44, 51, 56, 63, 68, 75, 80, 87, 92,  99, 104, 111, 116, 123, 128, 135, 140,
++	4, 11, 16, 23, 28, 35, 40, 47, 52, 59, 64, 71, 76, 83, 88, 95, 100, 107, 112, 119, 124, 131, 136, 143,
++	5, 10, 17, 22, 29, 34, 41, 46, 53, 58, 65, 70, 77, 82, 89, 94, 101, 106, 113, 118, 125, 130, 137, 142};
++
++static bool vwBit(const uint8_t* p, unsigned int i)
++{
++	return (p[i >> 3] & (0x80U >> (i & 7U))) != 0U;
++}
++
++static void vwSetBit(uint8_t* p, unsigned int i, bool b)
++{
++	if (b)
++		p[i >> 3] |= (0x80U >> (i & 7U));
++	else
++		p[i >> 3] &= ~(0x80U >> (i & 7U));
++}
++
++// The whitening that covers bits 23 to 136, seeded by c0
++static void vwWhiten(bool* bits, unsigned int c0)
++{
++	unsigned int p = 16U * c0;
++	for (unsigned int i = 0U; i < 114U; i++) {
++		p = (173U * p + 13849U) % 65536U;
++		if (p >= 32768U)
++			bits[i + 23U] = !bits[i + 23U];
++	}
++}
++
++static unsigned int vwGolay(const bool* bits)
++{
++	unsigned int code = 0U;
++	for (unsigned int i = 0U; i < 23U; i++)
++		code = (code << 1) | (bits[i] ? 1U : 0U);
++	return CGolay24128::decode23127(code);
++}
++
++static void vwPutGolay(bool* bits, unsigned int data)
++{
++	// The table holds the 23-bit codeword shifted up one bit
++	unsigned int code = CGolay24128::encode23127(data) >> 1;
++	for (unsigned int i = 0U; i < 23U; i++)
++		bits[i] = ((code >> (22U - i)) & 0x01U) == 0x01U;
++}
++
++// One voice channel to an IMBE frame (11 bytes), errors corrected
++static void vwDecode(const uint8_t* vch, uint8_t* imbe)
++{
++	bool bits[144U];
++	for (unsigned int i = 0U; i < 144U; i++)
++		bits[i] = vwBit(vch, YSFVW_INTERLEAVE[i]);
++
++	unsigned int c[4U];
++	c[0U] = vwGolay(bits + 0U);
++	vwWhiten(bits, c[0U]);
++	c[1U] = vwGolay(bits + 23U);
++	c[2U] = vwGolay(bits + 46U);
++	c[3U] = vwGolay(bits + 69U);
++	CHamming::decode15113_1(bits + 92U);
++	CHamming::decode15113_1(bits + 107U);
++	CHamming::decode15113_1(bits + 122U);
++
++	::memset(imbe, 0x00U, IMBE_DATA_LENGTH);
++	unsigned int n = 0U;
++	for (unsigned int k = 0U; k < 4U; k++)
++		for (unsigned int i = 0U; i < 12U; i++, n++)
++			vwSetBit(imbe, n, ((c[k] >> (11U - i)) & 0x01U) == 0x01U);
++	for (unsigned int k = 0U; k < 3U; k++)
++		for (unsigned int i = 0U; i < 11U; i++, n++)
++			vwSetBit(imbe, n, bits[92U + k * 15U + i]);
++	for (unsigned int i = 0U; i < 7U; i++, n++)
++		vwSetBit(imbe, n, bits[137U + i]);
++}
++
++// An IMBE frame (11 bytes) to one voice channel
++static void vwEncode(const uint8_t* imbe, uint8_t* vch)
++{
++	bool bits[144U];
++	unsigned int c[4U] = { 0U, 0U, 0U, 0U };
++	unsigned int n = 0U;
++	for (unsigned int k = 0U; k < 4U; k++)
++		for (unsigned int i = 0U; i < 12U; i++, n++)
++			c[k] = (c[k] << 1) | (vwBit(imbe, n) ? 1U : 0U);
++	for (unsigned int k = 0U; k < 4U; k++)
++		vwPutGolay(bits + k * 23U, c[k]);
++	for (unsigned int k = 0U; k < 3U; k++) {
++		for (unsigned int i = 0U; i < 11U; i++, n++)
++			bits[92U + k * 15U + i] = vwBit(imbe, n);
++		CHamming::encode15113_1(bits + 92U + k * 15U);
++	}
++	for (unsigned int i = 0U; i < 7U; i++, n++)
++		bits[137U + i] = vwBit(imbe, n);
++
++	vwWhiten(bits, c[0U]);
++
++	::memset(vch, 0x00U, YSFVW_VCH_LENGTH);
++	for (unsigned int i = 0U; i < 144U; i++)
++		vwSetBit(vch, YSFVW_INTERLEAVE[i], bits[i]);
++}
++
+ CYSFNetwork::CYSFNetwork(NETWORK network, const std::string& callsign, const std::string& localAddress, unsigned short localPort, const std::string& gatewayAddress, unsigned short gatewayPort, bool debug) :
+ m_network(network),
+ m_socket(localAddress, localPort),
+@@ -43,7 +153,10 @@ m_tag(nullptr),
+ m_seqNo(0U),
+ m_audio(nullptr),
+ m_audioCount(0U),
+-m_fn(0U)
++m_fn(0U),
++m_audioFrames(0U),
++m_inVW(false),
++m_outVW(false)
+ {
+ 	m_callsign = callsign;
+ 	m_callsign.resize(YSF_CALLSIGN_LENGTH, ' ');
+@@ -109,62 +222,23 @@ bool CYSFNetwork::writeData(CMetaData& data)
+ 	if (m_addrLen == 0U)
+ 		return false;
+ 
+-	switch (m_audioCount) {
+-	case 0U:
++	// Five frames of voice to a YSF frame: AMBE+2 (DN) or IMBE (VW)
++	if (m_audioCount == 0U) {
++		m_outVW = data.isYSFVW();
++		const uint16_t len = m_outVW ? IMBE_DATA_LENGTH : YSFDN_DATA_LENGTH;
+ 		for (uint16_t i = 0U; i < 5U; i++)
+-			::memcpy(m_audio + (i * YSFDN_DATA_LENGTH), YSFDN_SILENCE, YSFDN_DATA_LENGTH);
+-
+-		if (data.hasData()) {
+-			data.getData(m_audio + 0U);
+-			m_audioCount = 1U;
+-		}
+-
+-		if (!data.isEnd())
+-			return true;
+-		break;
+-
+-	case 1U:
+-		if (data.hasData()) {
+-			data.getData(m_audio + YSFDN_DATA_LENGTH);
+-			m_audioCount = 2U;
+-		}
+-
+-		if (!data.isEnd())
+-			return true;
+-		break;
+-
+-	case 2U:
+-		if (data.hasData()) {
+-			data.getData(m_audio + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH);
+-			m_audioCount = 3U;
+-		}
+-
+-		if (!data.isEnd())
+-			return true;
+-		break;
+-
+-	case 3U:
+-		if (data.hasData()) {
+-			data.getData(m_audio + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH);
+-			m_audioCount = 4U;
+-		}
+-
+-		if (!data.isEnd())
+-			return true;
+-		break;
+-
+-	case 4U:
+-		if (data.hasData()) {
+-			data.getData(m_audio + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH);
+-			m_audioCount = 5U;
+-		}
+-		break;
++			::memcpy(m_audio + (i * len), m_outVW ? YSFVW_SILENCE : YSFDN_SILENCE, len);
++	}
+ 
+-	default:
+-		// This shouldn't happen
+-		assert(false);
++	if (data.hasData()) {
++		const uint16_t len = m_outVW ? IMBE_DATA_LENGTH : YSFDN_DATA_LENGTH;
++		data.getData(m_audio + (m_audioCount * len));
++		m_audioCount++;
+ 	}
+ 
++	if ((m_audioCount < 5U) && !data.isEnd())
++		return true;
++
+ 	if (m_seqNo == 0U) {
+ 		bool ret = writeHeader(data);
+ 		if (!ret)
+@@ -215,7 +289,7 @@ bool CYSFNetwork::writeHeader(CMetaData& data)
+ 	fich.setDev(false);
+ 	fich.setMR(YSF_MR_DIRECT);
+ 	fich.setVoIP(false);
+-	fich.setDT(YSF_DT_VD_MODE2);
++	fich.setDT(m_outVW ? YSF_DT_VOICE_FR_MODE : YSF_DT_VD_MODE2);
+ 	fich.setDGId(dgId);
+ 	fich.encode(buffer + 35U);
+ 
+@@ -268,29 +342,38 @@ bool CYSFNetwork::writeCommunication(CMetaData& data)
+ 	fich.setDev(false);
+ 	fich.setMR(YSF_MR_DIRECT);
+ 	fich.setVoIP(false);
+-	fich.setDT(YSF_DT_VD_MODE2);
++	fich.setDT(m_outVW ? YSF_DT_VOICE_FR_MODE : YSF_DT_VD_MODE2);
+ 	fich.setDGId(dgId);
+ 	fich.encode(buffer + 35U);
+ 
+ 	CYSFPayload payload;
+-	payload.createVDMode2Audio(buffer + 35U, m_audio);
+-
+-	switch (m_fn) {
+-	case 2U:	// Downlink
+-	case 3U:	// Uplink
+-	case 4U:	// Rem1+2
+-	case 5U:	// Rem3+4
+-		payload.createVDMode2Data(buffer + 35U, YSF_NULL_CALLSIGN1);
+-		break;
+-	case 0U:	// Destination
+-		payload.createVDMode2Data(buffer + 35U, YSF_NULL_CALLSIGN2);
+-		break;
+-	case 1U:	// Source
+-		payload.createVDMode2Data(buffer + 35U, source);
+-		break;
+-	default:	// DT1
+-		payload.createVDMode2Data(buffer + 35U, YSF_NULL_DT);
+-		break;
++	if (m_outVW) {
++		uint8_t* vch = buffer + 35U + YSF_SYNC_LENGTH_BYTES + YSF_FICH_LENGTH_BYTES;
++		for (unsigned int i = 0U; i < 5U; i++)
++			vwEncode(m_audio + (i * IMBE_DATA_LENGTH), vch + (i * YSFVW_VCH_LENGTH));
++	} else {
++		payload.createVDMode2Audio(buffer + 35U, m_audio);
++	}
++
++	// DN carries the data channel beside the voice; VW's frames are all voice
++	if (!m_outVW) {
++		switch (m_fn) {
++		case 2U:	// Downlink
++		case 3U:	// Uplink
++		case 4U:	// Rem1+2
++		case 5U:	// Rem3+4
++			payload.createVDMode2Data(buffer + 35U, YSF_NULL_CALLSIGN1);
++			break;
++		case 0U:	// Destination
++			payload.createVDMode2Data(buffer + 35U, YSF_NULL_CALLSIGN2);
++			break;
++		case 1U:	// Source
++			payload.createVDMode2Data(buffer + 35U, source);
++			break;
++		default:	// DT1
++			payload.createVDMode2Data(buffer + 35U, YSF_NULL_DT);
++			break;
++		}
+ 	}
+ 
+ 	m_audioCount = 0U;
+@@ -345,7 +428,7 @@ bool CYSFNetwork::writeTerminator(CMetaData& data)
+ 	fich.setDev(false);
+ 	fich.setMR(YSF_MR_DIRECT);
+ 	fich.setVoIP(false);
+-	fich.setDT(YSF_DT_VD_MODE2);
++	fich.setDT(m_outVW ? YSF_DT_VOICE_FR_MODE : YSF_DT_VD_MODE2);
+ 	fich.setDGId(dgId);
+ 	fich.encode(buffer + 35U);
+ 
+@@ -431,26 +514,16 @@ void CYSFNetwork::clock(unsigned int ms)
+ 
+ bool CYSFNetwork::read(CMetaData& data)
+ {
+-	switch (m_audioCount) {
+-	case 1U:
+-		data.setData(m_audio + YSFDN_DATA_LENGTH);
+-		m_audioCount = 2U;
++	// The rest of the last frame's voice, one frame at a time
++	if ((m_audioCount > 0U) && (m_audioCount < m_audioFrames)) {
++		const uint16_t len = m_inVW ? IMBE_DATA_LENGTH : YSFDN_DATA_LENGTH;
++		data.setData(m_audio + (m_audioCount * len));
++		m_audioCount++;
++		if (m_audioCount >= m_audioFrames)
++			m_audioCount = 0U;
+ 		return true;
+-	case 2U:
+-		data.setData(m_audio + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH);
+-		m_audioCount = 3U;
+-		return true;
+-	case 3U:
+-		data.setData(m_audio + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH);
+-		m_audioCount = 4U;
+-		return true;
+-	case 4U:
+-		data.setData(m_audio + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH + YSFDN_DATA_LENGTH);
+-		m_audioCount = 0U;
+-		return true;
+-	default:
+-		break;
+ 	}
++	m_audioCount = 0U;
+ 
+ 	if (m_buffer.empty())
+ 		return false;
+@@ -463,6 +536,7 @@ bool CYSFNetwork::read(CMetaData& data)
+ 	CYSFFICH fich;
+ 	fich.decode(buffer + 35U);
+ 
++	bool vw = false;
+ 	switch (fich.getDT()) {
+ 		case YSF_DT_VD_MODE1:
+ 			CUtils::dump(1U, "DT_VD_MODE1", buffer, 155U);
+@@ -471,15 +545,17 @@ bool CYSFNetwork::read(CMetaData& data)
+ 			CUtils::dump(1U, "DT_DATA_FR_MODE", buffer, 155U);
+ 			return false;
+ 		case YSF_DT_VD_MODE2:
+-			// We can handle this
+ 			break;
+ 		default:
+-			CUtils::dump(1U, "DT_VOICE_FR_MODE", buffer, 155U);
+-			return false;
++			// VW: IMBE, voice full rate
++			vw = true;
++			break;
+ 	}
+ 
+ 	switch (fich.getFI()) {
+ 	case YSF_FI_HEADER:
++		m_inVW = vw;
++		data.setYSFInputVW(vw);
+ 		processHeader(buffer, data, fich.getDGId());
+ 		return true;
+ 	case YSF_FI_COMMUNICATIONS:
+@@ -492,8 +568,27 @@ bool CYSFNetwork::read(CMetaData& data)
+ 		return false;
+ 	}
+ 
+-	CYSFPayload payload;
+-	payload.processVDMode2Audio(buffer + 35U, m_audio);
++	// A caller doesn't change between DN and VW within a call
++	if (vw != m_inVW)
++		return false;
++
++	if (vw) {
++		// The first frame after the header (FN 0 of FT 1) holds data and
++		// two voice channels, the others five
++		const uint8_t* vch = buffer + 35U + YSF_SYNC_LENGTH_BYTES + YSF_FICH_LENGTH_BYTES;
++		unsigned int first = 0U;
++		m_audioFrames = 5U;
++		if ((fich.getFN() == 0U) && (fich.getFT() == 1U)) {
++			first = 3U;
++			m_audioFrames = 2U;
++		}
++		for (unsigned int i = 0U; i < m_audioFrames; i++)
++			vwDecode(vch + ((first + i) * YSFVW_VCH_LENGTH), m_audio + (i * IMBE_DATA_LENGTH));
++	} else {
++		CYSFPayload payload;
++		payload.processVDMode2Audio(buffer + 35U, m_audio);
++		m_audioFrames = 5U;
++	}
+ 
+ 	data.setData(m_audio + 0U);
+ 	m_audioCount = 1U;
+@@ -534,6 +629,9 @@ void CYSFNetwork::reset()
+ 	m_audioCount = 0U;
+ 	m_seqNo      = 0U;
+ 	m_fn         = 0U;
++	m_audioFrames = 0U;
++	m_inVW       = false;
++	m_outVW      = false;
+ }
+ 
+ bool CYSFNetwork::hasData()
+diff --git a/YSFNetwork.h b/YSFNetwork.h
+index 2e65782..4886c37 100644
+--- a/YSFNetwork.h
++++ b/YSFNetwork.h
+@@ -64,6 +64,9 @@ private:
+ 	uint8_t*         m_audio;
+ 	uint8_t          m_audioCount;
+ 	uint8_t          m_fn;
++	uint8_t          m_audioFrames;	// IMBE or AMBE+2 frames in m_audio
++	bool             m_inVW;		// the caller sends VW
++	bool             m_outVW;		// this call goes out as VW
+ 
+ 	bool writeHeader(CMetaData& data);
+ 	bool writeCommunication(CMetaData& data);
+diff --git a/schema.json b/schema.json
+index 24a3211..553de15 100644
+--- a/schema.json
++++ b/schema.json
+@@ -1,9 +1,9 @@
+ {
+ 	"$defs": {
+-		"mode": {"type": "string", "enum": ["None", "D-Star", "DMR", "YSF", "P25", "NXDN", "FM", "???"]},
++		"mode": {"type": "string", "enum": ["None", "D-Star", "DMR", "YSF", "P25", "NXDN", "FM", "M17", "???"]},
+ 		"source": {"type": "string", "enum": ["RF", "Net"]},
+ 		"action": {"type": "string", "enum": ["begin", "end", "lost"]},
+-		"callsign": {"type": "string", "minLength": 8, "maxLength": 10},
++		"callsign": {"type": "string", "maxLength": 10},
+ 		"slot": {"type": "integer", "enum": [1, 2]},
+ 		"id": {"type": "integer", "minimum": 1, "maximum": 16777215},
+ 		"group": {"type": "string", "enum": ["yes", "no"]},
+@@ -38,7 +38,8 @@
+ 		"src_id": {"$ref": "#/$defs/id"},
+ 		"dst_id": {"$ref": "#/$defs/id"},
+ 		"dg-id": {"$ref": "#/$defs/dg-id"},
+-		"group": {"$ref": "#/$defs/type"},
++		"reflector": {"type": "string"},
++		"group": {"$ref": "#/$defs/group"},
+ 		"required": ["mode"]
+ 	}
+ }

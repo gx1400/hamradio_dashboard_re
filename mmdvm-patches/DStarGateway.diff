@@ -1,0 +1,211 @@
+diff --git a/Common/APRSFixedIdFrameProvider.cpp b/Common/APRSFixedIdFrameProvider.cpp
+index b09ae9e..78b52e1 100644
+--- a/Common/APRSFixedIdFrameProvider.cpp
++++ b/Common/APRSFixedIdFrameProvider.cpp
+@@ -115,25 +115,31 @@ bool CAPRSFixedIdFrameProvider::buildAPRSFramesInt(const CAPRSEntry * entry, std
+                                                         entry->getRange() * 0.6214, entry->getAGL() * 3.28, band.c_str(), desc.c_str());
+ 
+     CAPRSFrame * frame = new CAPRSFrame(m_gateway + "-S",
+-                                        "APD5T1",
++                                        "APCHP0",
+                                         { "TCPIP*", "qAC" , m_gateway + "-GS" },
+                                         body, APFT_OBJECT);
+ 
+     frames.push_back(frame);
+ 
+     if (entry->getBand().length() == 1U) {
+-        body = CStringUtils::string_format("!%s%cD%s%c&RNG%04.0lf/A=%06.0lf %s %s\r\n",
+-            lat.c_str(), (entry->getLatitude() < 0.0F)  ? 'S' : 'N',
+-            lon.c_str(), (entry->getLongitude() < 0.0F) ? 'W' : 'E',
+-            entry->getRange() * 0.6214, entry->getAGL() * 3.28, band.c_str(), desc.c_str());
++        body = CStringUtils::string_format("!%s%c%c%s%c%cRNG%04.0lf/A=%06.0lf %s\r\n",
++            lat.c_str(), (entry->getLatitude() < 0.0F)  ? 'S' : 'N', m_symbol[0],
++            lon.c_str(), (entry->getLongitude() < 0.0F) ? 'W' : 'E', m_symbol[1],
++            entry->getRange() * 0.6214, entry->getAGL() * 3.28, stationComment(band, desc).c_str());
+ 
+         frame = new CAPRSFrame(entry->getCallsign() + "-" + entry->getBand(),
+-                                "APD5T2",
++                                "APCHP0",
+                                 { "TCPIP*", "qAC", entry->getCallsign() + "-" + entry->getBand() + "S"},
+                                 body, APFT_POSITION);
+ 
+ 
+         frames.push_back(frame);
++
++        // WPSD: its status, as every WPSD gateway sends with its beacon
++        frames.push_back(new CAPRSFrame(entry->getCallsign() + "-" + entry->getBand(),
++                                "APCHP0",
++                                { "TCPIP*", "qAC", entry->getCallsign() + "-" + entry->getBand() + "S" },
++                                ">Powered by WPSD (https://wpsd.radio)", APFT_STATUS));
+     }
+ 
+     setTimeout(20U * 60U);//20 minutes, plenty enough for fixed
+diff --git a/Common/APRSGPSDIdFrameProvider.cpp b/Common/APRSGPSDIdFrameProvider.cpp
+index a3ff21f..1fbe611 100644
+--- a/Common/APRSGPSDIdFrameProvider.cpp
++++ b/Common/APRSGPSDIdFrameProvider.cpp
+@@ -304,7 +304,7 @@ bool CAPRSGPSDIdFrameProvider::buildAPRSFramesInt(const CAPRSEntry * entry, std:
+                                                         entry->getRange() * 0.6214, altitude.c_str(), band.c_str(), desc.c_str());
+ 
+     CAPRSFrame * frame = new CAPRSFrame(m_gateway + "-S",
+-                                    "APD5T1",
++                                    "APCHP0",
+                                     { "TCPIP*", "qAC" , m_gateway + "-GS" },
+                                     body, APFT_OBJECT);
+ 
+@@ -325,17 +325,23 @@ bool CAPRSGPSDIdFrameProvider::buildAPRSFramesInt(const CAPRSEntry * entry, std:
+             motion = CStringUtils::string_format("%03d/%03ld", course, speed);
+         }
+ 
+-        body = CStringUtils::string_format("!%s%cD%s%c&%s%s",
+-            lat.c_str(), (m_latitude < 0.0)  ? 'S' : 'N',
+-            lon.c_str(), (m_longitude < 0.0) ? 'W' : 'E',
+-            motion.c_str(), altitude.c_str());
++        body = CStringUtils::string_format("!%s%c%c%s%c%c%s%s %s\r\n",
++            lat.c_str(), (m_latitude < 0.0)  ? 'S' : 'N', m_symbol[0],
++            lon.c_str(), (m_longitude < 0.0) ? 'W' : 'E', m_symbol[1],
++            motion.c_str(), altitude.c_str(), stationComment(band, desc).c_str());
+ 
+         frame = new CAPRSFrame(m_gateway,
+-                                    "APD5T2",
++                                    "APCHP0",
+                                     { "TCPIP*", "qAC" , m_gateway + "-GS" },
+                                     body, APFT_POSITION);
+ 
+         frames.push_back(frame);
++
++        // WPSD: its status, as every WPSD gateway sends with its beacon
++        frames.push_back(new CAPRSFrame(m_gateway,
++                                "APCHP0",
++                                { "TCPIP*", "qAC", m_gateway + "-GS" },
++                                ">Powered by WPSD (https://wpsd.radio)", APFT_STATUS));
+     }
+ 
+     m_sent          = true;
+diff --git a/Common/APRSHandler.cpp b/Common/APRSHandler.cpp
+index bd2b2b7..e0b894b 100644
+--- a/Common/APRSHandler.cpp
++++ b/Common/APRSHandler.cpp
+@@ -184,7 +184,7 @@ void CAPRSHandler::sendStatusFrame(CAPRSEntry * entry)
+ 	std::string sourCall = entry->getCallsign() + '-' + entry->getBand();
+ 	
+ 	CAPRSFrame frame(sourCall,
+-					 "APD5T3",
++					 "APCHP0",
+ 					 { "TCPIP*", "qAC", sourCall + "S" },
+ 					 body,
+ 					 APFT_STATUS);
+diff --git a/Common/APRSIdFrameProvider.h b/Common/APRSIdFrameProvider.h
+index 19fbcc6..260ce26 100644
+--- a/Common/APRSIdFrameProvider.h
++++ b/Common/APRSIdFrameProvider.h
+@@ -36,6 +36,15 @@ public:
+     virtual void start() { };
+     virtual void close() { };
+ 
++    // WPSD: the station packet's symbol and description ([APRS] Symbol
++    // and Description); the repeater object keeps D-PRS's "Da".
++    void setStation(const std::string& symbol, const std::string& description)
++    {
++        if (symbol.length() == 2U)
++            m_symbol = symbol;
++        m_description = description;
++    }
++
+ protected:
+     virtual bool buildAPRSFramesInt(const CAPRSEntry * aprsEntry, std::vector<CAPRSFrame *>& frames) = 0;
+ 
+@@ -46,6 +55,18 @@ protected:
+ 
+ protected:
+     std::string m_gateway;
++    std::string m_symbol = "Wi";
++    std::string m_description;
++
++    // The station packet's comment: band, mode and frequency, then the
++    // owner's description.
++    std::string stationComment(const std::string& band, const std::string& desc) const
++    {
++        std::string comment = band + " " + desc;
++        if (!m_description.empty())
++            comment += ", " + m_description;
++        return comment;
++    }
+ private:
+     CTimer m_timer;
+ };
+\ No newline at end of file
+diff --git a/DStarGateway.ini b/DStarGateway.ini
+index 3f6e852..c9044ef 100644
+--- a/DStarGateway.ini
++++ b/DStarGateway.ini
+@@ -139,6 +139,10 @@ Band3=
+ [APRS]
+ Enabled=1
+ PositionSource=         # Sets how the position is determined "Fixed" or "GPSD". this is ignored if DStargateway was built without GPSD support
++# WPSD: the station packet's symbol (default Wi) and the text after its
++# frequency (up to 40 characters); the repeater object keeps D-PRS's Da
++Symbol=Wi
++Description=DStarGateway
+ 
+ [GPSD]
+ Address=                # GPSD address, defaults to 127.0.0.1
+diff --git a/DStarGateway/DStarGatewayApp.cpp b/DStarGateway/DStarGatewayApp.cpp
+index 735972b..285c905 100644
+--- a/DStarGateway/DStarGatewayApp.cpp
++++ b/DStarGateway/DStarGatewayApp.cpp
+@@ -235,6 +235,7 @@ bool CDStarGatewayApp::createThread()
+ #else
+ 			CAPRSIdFrameProvider * idFrameProvider = new CAPRSFixedIdFrameProvider(generalConfig.callsign);
+ #endif
++			idFrameProvider->setStation(aprsConfig.symbol, aprsConfig.description);
+ 			idFrameProvider->start();
+ 			outgoingAprsWriter->setIdFrameProvider(idFrameProvider);
+ 			m_thread->setAPRSWriters(outgoingAprsWriter, incomingAprsWriter);
+diff --git a/DStarGateway/DStarGatewayConfig.cpp b/DStarGateway/DStarGatewayConfig.cpp
+index d97129c..61cf195 100644
+--- a/DStarGateway/DStarGatewayConfig.cpp
++++ b/DStarGateway/DStarGatewayConfig.cpp
+@@ -153,6 +153,15 @@ bool CDStarGatewayConfig::loadAPRS(const CConfig& cfg)
+ 	m_aprs.m_positionSource = POSSRC_FIXED;
+ #endif
+ 
++	// WPSD: the station packet's symbol (table and symbol, or an overlay
++	// in the table's place) and the text after its frequency. Either one
++	// out of bounds falls back to its default, logged, rather than
++	// stopping the gateway.
++	if (!cfg.getValue("APRS", "Symbol", m_aprs.symbol, 2U, 2U, "Wi"))
++		m_aprs.symbol = "Wi";
++	if (!cfg.getValue("APRS", "Description", m_aprs.description, 0U, 40U, ""))
++		m_aprs.description.clear();
++
+ 	return ret;
+ }
+ 
+diff --git a/DStarGateway/DStarGatewayConfig.h b/DStarGateway/DStarGatewayConfig.h
+index c640fc5..5752401 100644
+--- a/DStarGateway/DStarGatewayConfig.h
++++ b/DStarGateway/DStarGatewayConfig.h
+@@ -107,6 +107,9 @@ struct TMQTT {
+ struct TAPRS {
+ 	bool enabled;
+ 	POSITION_SOURCE m_positionSource;
++	// WPSD: the station packet's symbol and the text after its frequency
++	std::string symbol;
++	std::string description;
+ };
+ 
+ struct TDextra {
+diff --git a/VersionInfo/Version.h b/VersionInfo/Version.h
+index c6a774f..5f7ab35 100644
+--- a/VersionInfo/Version.h
++++ b/VersionInfo/Version.h
+@@ -26,7 +26,7 @@
+ 
+ const std::string PRODUCT_NAME("DStarGateway");
+ const std::string VENDOR_NAME("Geoffrey Merck F4FXL / KC3FRA and Contributors");
+-const std::string VERSION("20260323");
++const std::string VERSION("20260323_WPSD");
+ const std::string LONG_VERSION = VERSION + "-" + gitversion;
+ const std::string FULL_PRODUCT_NAME = PRODUCT_NAME + " v" + VERSION + "-" + gitversion + "-" + gitBranch;
+ const std::string SHORT_PRODUCT_NAME = "DStarGW v" + VERSION + "-" + gitversion;

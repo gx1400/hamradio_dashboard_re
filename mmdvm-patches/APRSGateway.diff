@@ -1,0 +1,12 @@
+diff --git a/Version.h b/Version.h
+index 8758298..64f602c 100644
+--- a/Version.h
++++ b/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20261021";
++const char* VERSION = "20261021_WPSD";
+ 
+ #endif

@@ -1,0 +1,159 @@
+diff --git a/APRSWriter.cpp b/APRSWriter.cpp
+index 1db15d8..dc2b4db 100644
+--- a/APRSWriter.cpp
++++ b/APRSWriter.cpp
+@@ -46,7 +46,7 @@ m_mobile(false)
+ 
+ 	if (!suffix.empty()) {
+ 		m_callsign.append("-");
+-		m_callsign.append(suffix.substr(0U, 1U));
++		m_callsign.append(suffix.substr(0U, 2U));
+ 	}
+ }
+ 
+@@ -161,14 +161,15 @@ void CAPRSWriter::sendIdFrame()
+ 		server.append("S");
+ 
+         if (symbol.empty())
+-                symbol.append("D&");
++                symbol.append("Wi");
+ 
+ 	char output[500U];
+-	::snprintf(output, sizeof(output), "%s>APDG03,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n",
++	::snprintf(output, sizeof(output), "%s>APCHP0,TCPIP*,qAC,%s:!%s%c%c%s%c%c/A=%06.0f%s %s\r\n%s>APCHP0:>Powered by WPSD (https://wpsd.radio)\r\n",
+ 		m_callsign.c_str(), server.c_str(),
+ 		lat, (m_latitude < 0.0F)  ? 'S' : 'N', symbol[0],
+ 		lon, (m_longitude < 0.0F) ? 'W' : 'E', symbol[1],
+-		float(m_height) * 3.28F, band, desc);
++		float(m_height) * 3.28F, band, desc,
++		m_callsign.c_str());
+ 
+ 	if (m_debug)
+ 		LogDebug("APRS ==> %s", output);
+diff --git a/Conf.cpp b/Conf.cpp
+index a91aa52..a8c3f08 100644
+--- a/Conf.cpp
++++ b/Conf.cpp
+@@ -74,6 +74,7 @@ m_infoHeight(0),
+ m_infoLocation(),
+ m_infoDescription(),
+ m_infoURL(),
++m_infoHardware(),
+ m_dmrNetworks(),
+ m_xlxNetworkEnabled(false),
+ m_xlxNetworkId(0U),
+@@ -262,6 +263,8 @@ bool CConf::read()
+ 				m_infoDescription = value;
+ 			else if (::strcmp(key, "URL") == 0)
+ 				m_infoURL = value;
++			else if (::strcmp(key, "Hardware") == 0)
++				m_infoHardware = value;
+ 		} else if (section == SECTION::XLX_NETWORK) {
+ 			if (::strcmp(key, "Enabled") == 0)
+ 				m_xlxNetworkEnabled = ::atoi(value) == 1;
+@@ -624,6 +627,11 @@ std::string CConf::getInfoURL() const
+ 	return m_infoURL;
+ }
+ 
++std::string CConf::getInfoHardware() const
++{
++	return m_infoHardware;
++}
++
+ bool CConf::getXLXNetworkEnabled() const
+ {
+ 	return m_xlxNetworkEnabled;
+diff --git a/Conf.h b/Conf.h
+index 976c735..a0ecf62 100644
+--- a/Conf.h
++++ b/Conf.h
+@@ -136,6 +136,7 @@ public:
+ 	std::string  getInfoLocation() const;
+ 	std::string  getInfoDescription() const;
+ 	std::string  getInfoURL() const;
++	std::string  getInfoHardware() const;
+ 
+ 	// DMR Network sections
+ 	unsigned int getDMRNetworksCount() const;  // get [DMR Network X] sections count
+@@ -237,6 +238,7 @@ private:
+ 	std::string  m_infoLocation;
+ 	std::string  m_infoDescription;
+ 	std::string  m_infoURL;
++	std::string  m_infoHardware;
+ 
+ 	std::vector<CDMRNetConfStruct> m_dmrNetworks;
+ 	CDMRNetConfStruct *addDMRNetwork();
+diff --git a/DMRGateway.cpp b/DMRGateway.cpp
+index 9cc8129..1b3142f 100644
+--- a/DMRGateway.cpp
++++ b/DMRGateway.cpp
+@@ -1395,6 +1395,13 @@ unsigned int CDMRGateway::getConfig(const std::string& name, unsigned char* buff
+ 	std::string description  = m_conf.getInfoDescription();
+ 	std::string url          = m_conf.getInfoURL();
+ 
++	// The modem's type, as MMDVMHost named it in its DMRC message, e.g.
++	// MMDVM_MMDVM_HS_Dual_Hat. Without one, what MMDVMHost sent for an
++	// unnamed MMDVM: a repeater when duplex, a hotspot (DMO) when not.
++	std::string hardware     = m_conf.getInfoHardware();
++	if (hardware.empty())
++		hardware = duplex ? "MMDVM" : "MMDVM_DMO";
++
+ 	char latitude[20U];
+ 	::sprintf(latitude, "%08f", m_conf.getInfoLatitude());
+ 
+@@ -1403,7 +1410,7 @@ unsigned int CDMRGateway::getConfig(const std::string& name, unsigned char* buff
+ 
+ 	::sprintf((char*)buffer, "%-8.8s%09u%09u%02u%02u%8.8s%9.9s%03d%-20.20s%-19.19s%c%-124.124s%-40.40s%-40.40s",
+ 		callsign.c_str(), rxFrequency, txFrequency, power, colorCode, latitude, longitude, height,
+-		location.c_str(), description.c_str(), slots, url.c_str(), VERSION, "MMDVM");
++		location.c_str(), description.c_str(), slots, url.c_str(), VERSION, hardware.c_str());
+ 
+ 	LogInfo("%s: configuration message: %s", name.c_str(), buffer);
+ 
+diff --git a/DMRGateway.ini b/DMRGateway.ini
+index 033e4f2..4668c57 100644
+--- a/DMRGateway.ini
++++ b/DMRGateway.ini
+@@ -39,6 +39,9 @@ Height=0
+ Location=Nowhere
+ Description=Multi-Mode Repeater
+ URL=www.google.co.uk
++# The modem type networks are told, as MMDVMHost named it (e.g.
++# MMDVM_MMDVM_HS_Dual_Hat); empty: MMDVM when duplex, MMDVM_DMO when not
++# Hardware=
+ 
+ [XLX Network]
+ Enabled=1
+diff --git a/Makefile b/Makefile
+index da3cad0..41be9db 100644
+--- a/Makefile
++++ b/Makefile
+@@ -2,12 +2,12 @@ CC      = cc
+ CXX     = c++
+ 
+ # Use the following CFLAGS and LIBS if you don't want to use gpsd.
+-CFLAGS  = -g -O3 -Wall -std=c++0x -MMD -MD -pthread
+-LIBS    = -lpthread -lmosquitto
++#NOGPSD CFLAGS  = -g -O3 -Wall -std=c++0x -MMD -MD -pthread
++#NOGPSD LIBS    = -lpthread -lmosquitto
+ 
+ # Use the following CFLAGS and LIBS if you do want to use gpsd.
+-#CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++0x -MMD -MD -pthread
+-#LIBS    = -lpthread -lgps -lmosquitto
++CFLAGS  = -g -O3 -Wall -DUSE_GPSD -std=c++0x -MMD -MD -pthread
++LIBS    = -lpthread -lgps -lmosquitto
+ 
+ LDFLAGS = -g
+ 
+diff --git a/Version.h b/Version.h
+index cf92b35..bfe40a6 100644
+--- a/Version.h
++++ b/Version.h
+@@ -19,6 +19,6 @@
+ #if !defined(VERSION_H)
+ #define	VERSION_H
+ 
+-const char* VERSION = "20261028";
++const char* VERSION = "20261028_WPSD";
+ 
+ #endif
