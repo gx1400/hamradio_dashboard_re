@@ -19,6 +19,9 @@ yields root through the helper. There is **no telemetry/analytics egress**, no
 software AMBE codec (patent avoidance is enforced in the vocoder build), and the
 account-action audit trail never leaves the device.
 
+> A dedicated **dependency-CVE + design-weakness** assessment (live OSV lookup,
+> reachability-filtered) is in **doc 33 — Vulnerability & CVE Analysis**.
+
 ## Findings matrix
 | # | Finding | Exposure / access needed | Design read | Doc |
 |---|---|---|---|---|
