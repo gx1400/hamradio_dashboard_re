@@ -104,3 +104,23 @@ added to doc 07.
 ## Cross-references
 `03 - Architecture`, `06`, `07 - Security & Auth`, `10 - Egress`, `12 - Backend`,
 `16 - Feature Deep-Dives`, `19`/`21` (prior deep-dives).
+
+
+---
+### Update — Phase 3 (peoplelog egress + read gate, from decompilation)
+- **Backup does NOT carry the audit trail (resolved).** `backup.Write` assembles a
+  **curated JSON export** — `manifest.json, settings.json, profiles.json,
+  security.json, secrets.json, device.json, custom-hosts.json,
+  custom-settings.json, modem.json, backup.bin` (passphrase-encrypted via
+  `backup.KDF`/`.enc`) — **not a raw `wpsd-data.db` dump**. The `device_state`
+  table (which holds `peoplelog`) is therefore **not included**, so the audit trail
+  does **not** leave the device via the owner backup. *(observed; residual: exact
+  contents of `backup.bin`.)* Support/diagnostics remain system-info only (doc 10).
+- **Read gate = the global auth gate (resolved).** `handleLog` reads via
+  `auth.(*Service).Log` and streams CSV (`who-did-what.csv`); it has **no extra
+  per-handler capability check** — the `denyWhy`/`FUN_0066c750` calls in it are the
+  shared HTTP-error writer (here **400** for bad `before`/`limit`/date params, the
+  same helper Gate uses for 401/403). Authorization is the global `auth.Gate`/
+  `classify` on `/api/v1/people/*` = the **authenticated owner/account tier** (not
+  public, not unauthenticated). *(observed; the exact owner-vs-full-operator line
+  for this specific read is set by `classify`'s path class — not byte-pinned.)*

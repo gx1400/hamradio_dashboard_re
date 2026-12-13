@@ -88,8 +88,8 @@ After BE-1..BE-10 + FE-1, these per-item opens remain. Status: ☑ closed · ◐
 **Security-relevant**
 - ☑ **pprof exposure scope** — `Start` binds all interfaces (`":"+port`); unauth pprof is LAN-reachable (docs 07/19).
 - ☑ **helper trust boundary** — socket `root:wpsd 0660`, group literal `wpsd`, dashboard = `wpsd:wpsd`; confused-deputy to root confirmed; hardening noted (doc 23/19).
-- ◐ **backup → device_state?** `backup.Write`/`zipFiles` not yet decompiled (decompile run blocked). Backup is a passphrase-encrypted zip (`backup.KDF`, `.enc`) built for full restore; `device_state` (peoplelog audit) lives in `wpsd-data.db`, so it is **likely carried** — confirm by decompiling `backup.zipFiles` (exact file-set).
-- ◐ **peoplelog read gate** — `List` reader decompiled; the route gate `handleLog`/`registerPeopleRoutes` not yet (blocked). Still: authenticated people routes, owner/full-operator, exact tier open.
+- ☑ **backup → device_state? NO (resolved).** `backup.Write` exports curated JSON (settings/profiles/security/secrets/device/custom-*/modem + `backup.bin` + manifest), **not** a `wpsd-data.db` dump → `device_state`/`peoplelog` audit trail is **not** in the backup. Residual: contents of `backup.bin`.
+- ☑ **peoplelog read gate (resolved).** `handleLog` has no per-handler capability check (its `denyWhy` calls are the 400-error writer); the read rides the global `auth.Gate`/`classify` on `/api/v1/people/*` = authenticated owner/account tier. Residual: owner-vs-full-operator line (classify path class, not byte-pinned).
 - ☐ **license/entitlement token byte format** (`release.RootKey` + entitlement struct; format only).
 
 **Feature/behaviour**
@@ -107,4 +107,4 @@ After BE-1..BE-10 + FE-1, these per-item opens remain. Status: ☑ closed · ◐
 **Housekeeping**
 - ☐ Expand rootfs `/opt/wpsd/share/licenses/WPSD-Palisade/` (third-party licence audit + doc-20 attribution scope-note).
 
-_Note: the Phase-3 decompile pass for `handleLog`/`registerPeopleRoutes`/`backup.*` was blocked mid-run; re-run `run_decomp.sh` with a focused `targets.txt` to close the ◐ items._
+_Phase-3 decompile pass completed (focused `targets.txt`): #1/#2/#3/#4 closed. Remaining ☐ items are feature/frontend/not-yet-analysed residuals above._
